@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina, suplementos
+from . import calculos, cocina, entrenos, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -122,8 +122,13 @@ def _kcal_por_dia(c) -> dict[str, float]:
 
 
 def _es_entreno(perfil: dict, dia: dict | None, fecha: date) -> bool:
+    """Lo que diga a mano el día; si no, openGym (si está conectado, para hoy y antes: si hubo sesión); si no, los
+    días de entreno del perfil."""
     if dia and dia.get("entreno") is not None:
         return bool(dia["entreno"])
+    reales = entrenos.dias_con_entreno()
+    if reales is not None and fecha <= _hoy():
+        return fecha.isoformat() in reales or (fecha == _hoy() and fecha.weekday() in (perfil.get("dias_entreno") or []))
     return fecha.weekday() in (perfil.get("dias_entreno") or [])
 
 
@@ -288,6 +293,12 @@ def cambiar_dia(fecha: str, dia: Dia):
 app.include_router(cocina.crear_router(lambda: _bd()))
 app.include_router(suplementos.crear_router(lambda: _bd(), _fecha,
                                             lambda c, d: _es_entreno(_perfil(c), _dia(c, d), d)))
+
+
+@app.get("/api/entrenos")
+def ver_entrenos(dias: int = Query(30, ge=1, le=365)):
+    """Las sesiones de openGym de los últimos N días y las series por músculo de la última semana."""
+    return entrenos.resumen(dias, _hoy())
 
 
 # --- resúmenes ---------------------------------------------------------------------------------------------------

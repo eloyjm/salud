@@ -99,6 +99,13 @@
   .comparar div { background: var(--fondo); border-radius: 12px; padding: 10px 12px; }
   .comparar b { display: block; font-size: 22px; letter-spacing: -.02em; }
   .comparar span { font-size: 12px; color: var(--suave); }
+  details.sesion { border-top: 1px solid var(--linea); padding: 10px 0; }
+  details.sesion:first-child { border-top: 0; padding-top: 0; }
+  details.sesion summary { list-style: none; display: flex; gap: 12px; align-items: center; cursor: pointer; }
+  details.sesion summary::-webkit-details-marker { display: none; }
+  details.sesion table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  details.sesion td { padding: 5px 0; border-top: 1px solid var(--linea); vertical-align: top; }
+  details.sesion td:last-child { text-align: right; color: var(--suave); }
 
   /* segmentos */
   .segmentos { display: flex; gap: 4px; background: var(--linea); padding: 3px; border-radius: 11px;
@@ -180,9 +187,8 @@
     <div class="tarjeta"><h2>Esta semana</h2><div class="semana" id="semana"></div></div>
     <div class="tarjeta"><h2>¿Comes distinto si entrenas? <small>30 días</small></h2>
       <div class="comparar" id="comparar"></div></div>
-    <div class="tarjeta"><h2>Sesiones <small>openGym</small></h2>
-      <p class="vacio">Todavía sin conectar. En cuanto openGym esté en el servidor y emparejes el reloj, aquí verás
-        cada sesión, el volumen por músculo, los récords y cómo encajan con lo que comes.</p></div>
+    <div class="tarjeta" id="t-musculos" hidden><h2>Series por músculo <small>7 días</small></h2><ul class="lista" id="musculos"></ul></div>
+    <div class="tarjeta"><h2>Sesiones <small>openGym · 30 días</small></h2><div id="sesiones"></div></div>
   </section>
 
   <section id="p-cocina" hidden>
@@ -347,6 +353,27 @@ async function pintarEntreno() {
     kcal: x.reduce((a, d) => a + d.kcal, 0) / x.length, prot: x.reduce((a, d) => a + d.proteina, 0) / x.length, n: x.length } : null; };
   const caja = (titulo, v) => `<div><span>${titulo}</span><b class="num">${v ? n(v.kcal) : "—"}</b><span>${v ? `kcal · ${n(v.prot)} g prot. · ${v.n} días` : "sin datos"}</span></div>`;
   $("comparar").innerHTML = caja("Días de entreno", con(true)) + caja("Días de descanso", con(false));
+  const og = await api("/api/entrenos?dias=30");
+  const mus = Object.entries(og.series_por_musculo_7d || {});
+  $("t-musculos").hidden = !mus.length;
+  const maxS = Math.max(1, ...mus.map(([, v]) => v));
+  $("musculos").innerHTML = mus.map(([m, v]) => `<li><span class="tit">${esc(mayus(m))}<div class="barra"><i style="width:${
+    v / maxS * 100}%;background:var(--acento)"></i></div></span><span class="der"><b class="num">${v}</b> series</span></li>`).join("");
+  if (!og.conectado) {
+    $("sesiones").innerHTML = `<p class="vacio">openGym ya está en el servidor, falta conectarlo: crea tu cuenta en
+      <b>eloydev…:10004</b>, importa Hevy y crea un token de solo lectura para salud (Ajustes → Integraciones → API tokens).</p>`;
+  } else if (!og.responde) {
+    $("sesiones").innerHTML = `<p class="vacio">openGym no responde ahora mismo (${esc(og.error || "sin detalle")}).</p>`;
+  } else {
+    $("sesiones").innerHTML = og.sesiones.length ? og.sesiones.map((x) => `<details class="sesion"><summary>
+      <span class="icono">🏋️</span><span class="tit" style="flex:1">${esc(x.nombre)}<span class="sub" style="display:block;color:var(--suave);font-size:12.5px">${
+        mayus(fechaLarga(x.fecha))}${x.duracion_min ? ` · ${x.duracion_min} min` : ""}</span></span>
+      <span class="der" style="text-align:right;font-size:13px;color:var(--suave)"><b class="num" style="color:var(--texto)">${x.series}</b> series${
+        x.volumen ? `<br>${n(x.volumen)} kg` : ""}</span></summary>
+      <table>${x.ejercicios.map((e) => `<tr><td>${esc(mayus(e.nombre))}</td><td>${e.series.map((z) =>
+        `${z.kg ? `${d1(z.kg)}×` : ""}${z.reps ?? ""}`).join(" · ")}</td></tr>`).join("")}</table></details>`).join("")
+      : `<p class="vacio">Sin sesiones en los últimos 30 días.</p>`;
+  }
 }
 
 // --- cocina ----------------------------------------------------------------------------------------------------
