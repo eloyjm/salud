@@ -250,3 +250,36 @@ def test_manifest_e_iconos(cliente):
     assert cliente.get("/icono-180.png").status_code == 200
     assert cliente.get("/salud").json() == {"ok": True}
     assert cliente.get("/main.py").status_code == 404
+
+
+def test_entrenos_de_opengym(cliente, monkeypatch):
+    import httpx
+    from app import entrenos
+    hoy = date.today()
+    ayer = (hoy - timedelta(days=1)).isoformat()
+    estado = {"workouts": [
+        {"id": "w1", "d": ayer, "name": "Pierna", "start": 0, "end": 3_600_000, "vol": 5230.4, "entries": [
+            {"id": "0001", "sets": [{"w": 0, "r": 20, "done": True}, {"w": 0, "r": 15, "done": False}]},
+            {"id": "c1", "sets": [{"w": 100, "r": 5, "done": True}, {"w": 60, "r": 10, "done": True, "warmup": True}]}]}],
+        "customEx": [{"id": "c1", "n": "Sentadilla en multipower"}]}
+    vistas = []
+
+    def servidor(req):
+        vistas.append(req.headers.get("authorization"))
+        return httpx.Response(200, json={"state": estado, "rev": 3})
+    monkeypatch.setattr(entrenos, "TRANSPORTE", httpx.MockTransport(servidor))
+    monkeypatch.setattr(entrenos, "_cache", {"t": 0.0, "estado": None, "error": None})
+    # sin token: no conectado y mandan los días del perfil
+    monkeypatch.setattr(entrenos, "TOKEN", "")
+    assert cliente.get("/api/entrenos").json()["conectado"] is False
+    monkeypatch.setattr(entrenos, "TOKEN", "ogt_x")
+    r = cliente.get("/api/entrenos?dias=7").json()
+    s = r["sesiones"][0]
+    assert r["conectado"] and s["nombre"] == "Pierna" and s["duracion_min"] == 60 and s["volumen"] == 5230
+    assert s["series"] == 2 and s["ejercicios"][1] == {"nombre": "Sentadilla en multipower", "musculo": None,
+                                                       "series": [{"kg": 100, "reps": 5}]}
+    assert vistas[0] == "Bearer ogt_x"
+    # el día con sesión cuenta como entreno aunque el perfil no lo diga
+    cliente.patch("/api/perfil", json={**PERFIL, "dias_entreno": []})
+    assert cliente.get(f"/api/resumen?fecha={ayer}").json()["entreno"] is True
+    assert cliente.get(f"/api/resumen?fecha={(hoy - timedelta(days=2)).isoformat()}").json()["entreno"] is False

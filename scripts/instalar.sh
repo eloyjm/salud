@@ -36,6 +36,8 @@ After=network-online.target
 [Service]
 WorkingDirectory=%h/salud
 Environment=PYTHONUNBUFFERED=1
+# SALUD_OPENGYM_TOKEN (token de solo lectura de openGym): app/entrenos.py
+EnvironmentFile=-%h/.config/salud/salud.env
 # Solo escucha en el propio equipo: desde fuera se entra por Tailscale (tailscale serve), con HTTPS
 ExecStart=%h/salud/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port $PUERTO --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=always

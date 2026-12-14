@@ -24,6 +24,8 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 | `app/main.py` | FastAPI: la página y la API. SQLite en `datos/salud.db` (perfil, comidas, pesos, días) |
 | `app/cocina.py` | Gustos, despensa (con Open Food Facts por código de barras), platos, menús, lista de la compra y probados |
 | `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
+| `app/entrenos.py` | Las sesiones de openGym (token de solo lectura `SALUD_OPENGYM_TOKEN` en `~/.config/salud/salud.env`): días de entreno reales, series por músculo |
+| `scripts/instalar-opengym.sh` | Instala openGym (versión fija, sin Docker): API como servicio de usuario, web con nginx en 127.0.0.1:8500, tailnet :10004 |
 | `app/calculos.py` | Gasto, objetivos, macros, IMC y tendencia de peso (funciones puras) |
 | `static/index.html` | La app (se añade a la pantalla de inicio del iPhone: `manifest.webmanifest` e iconos): Hoy (anillo de kcal, macros, suplementos para marcar, comidas), Entreno, Cocina (menú, platos, despensa, gustos, probados, suplementos), Compra y Progreso (peso y % grasa, kcal, proteína, constancia) |
 | `scripts/instalar.sh` | Instala o actualiza todo como eloy: clon en `~/salud`, servicio de usuario, despliegue y `tailscale serve` |
@@ -42,6 +44,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
 - Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`
+- `GET /api/entrenos?dias` (sesiones de openGym y series por músculo de 7 días)
 - `GET /api/resumen?fecha` (el día frente al objetivo), `GET /api/tendencia?dias&hasta`, `GET /salud`
 
 ## Desplegar
