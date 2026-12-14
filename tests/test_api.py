@@ -116,3 +116,137 @@ def test_peso_con_grasa_y_sin_ella_la_conserva(cliente):
                                                                              "grasa_pct": 18.5}
     assert cliente.get("/api/resumen?fecha=2026-12-14").json()["grasa_pct"] == 18.5
     assert cliente.put("/api/pesos/2026-12-14", json={"kg": 80, "grasa_pct": 90}).status_code == 422
+
+
+# --- cocina ------------------------------------------------------------------------------------------------------
+def test_gustos_sin_duplicados_por_tildes(cliente):
+    cliente.put("/api/gustos", json={"alimento": "Cebolla", "nivel": "a_veces", "matiz": "solo si no se nota"})
+    cliente.put("/api/gustos", json={"alimento": "cebólla ", "nivel": "no"})
+    cliente.put("/api/gustos", json={"alimento": "Pollo", "nivel": "me_gusta"})
+    g = cliente.get("/api/gustos").json()
+    assert g["no"] == [{"alimento": "cebólla", "matiz": None}] and g["a_veces"] == []
+    assert g["me_gusta"][0]["alimento"] == "Pollo"
+    assert cliente.put("/api/gustos", json={"alimento": "x", "nivel": "odio"}).status_code == 422
+    assert cliente.delete("/api/gustos/CEBOLLA").status_code == 204
+
+
+YOGUR = {"nombre": "Yogur proteico natural", "marca": "Hacendado", "codigo": "8480000123456", "kcal": 60,
+         "proteina": 10, "hidratos": 4, "grasa": 0.2, "racion_g": 120, "racion": "1 yogur"}
+
+
+def test_despensa_y_comida_con_producto(cliente):
+    p = cliente.post("/api/productos", json=YOGUR).json()
+    # el mismo código de barras actualiza en vez de duplicar
+    assert cliente.post("/api/productos", json={**YOGUR, "kcal": 62}).json()["id"] == p["id"]
+    assert len(cliente.get("/api/productos?q=yogur hacendado").json()) == 1
+    assert cliente.get("/api/productos?q=leche").json() == []
+    c = cliente.post("/api/comidas", json={"producto_id": p["id"], "unidades": 2,
+                                           "cuando": "2026-12-14T11:00:00"}).json()
+    assert c["kcal"] == 148.8 and c["proteina"] == 24 and c["descripcion"] == "Yogur proteico natural (Hacendado), 240 g"
+    c = cliente.post("/api/comidas", json={"producto_id": p["id"], "gramos": 50}).json()
+    assert c["kcal"] == 31
+    assert cliente.post("/api/comidas", json={"descripcion": "algo"}).status_code == 400
+    assert cliente.post("/api/comidas", json={"producto_id": 999, "gramos": 1}).status_code == 404
+
+
+def test_codigo_de_barras_open_food_facts(cliente, monkeypatch):
+    import httpx
+    from app import cocina
+
+    def off(req):
+        if "8410000000000" in str(req.url):
+            return httpx.Response(200, json={"product": {"product_name": "Galletas", "brands": "Marca, Otra",
+                                                         "nutriments": {"energy-kcal_100g": 450, "proteins_100g": 7,
+                                                                        "carbohydrates_100g": 65, "fat_100g": "17.5"},
+                                                         "serving_quantity": "30"}})
+        return httpx.Response(404, json={"status": 0})
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(off))
+    r = cliente.get("/api/productos/codigo/8410000000000").json()
+    assert r["en_despensa"] is False and r["producto"]["grasa"] == 17.5 and r["producto"]["marca"] == "Marca"
+    assert cliente.get("/api/productos/codigo/1111111").status_code == 404
+    cliente.post("/api/productos", json=YOGUR)
+    assert cliente.get(f"/api/productos/codigo/{YOGUR['codigo']}").json()["en_despensa"] is True
+
+
+def _plato(cliente, nombre="Pasta con pollo", **extra):
+    return cliente.post("/api/platos", json={"nombre": nombre, "kcal": 700, "proteina": 45, "hidratos": 85,
+                                             "grasa": 18, "ingredientes": [
+                                                 {"nombre": "Pechuga de pollo", "cantidad": "150 g"},
+                                                 {"nombre": "Macarrones", "cantidad": "100 g"}], **extra}).json()
+
+
+def test_platos_menu_y_compra(cliente):
+    pasta = _plato(cliente)
+    assert _plato(cliente, kcal=710)["id"] == pasta["id"]          # mismo nombre: se actualiza
+    tortilla = cliente.post("/api/platos", json={"nombre": "Tortilla", "kcal": 400, "proteina": 25, "hidratos": 20,
+                                                 "grasa": 25, "ingredientes": [{"nombre": "Huevos", "cantidad": "3"},
+                                                                               {"nombre": "pechuga de POLLO",
+                                                                                "cantidad": "150 g"}]}).json()
+    c = cliente.post("/api/comidas", json={"plato_id": pasta["id"], "raciones": 1.5}).json()
+    assert c["kcal"] == 1065 and c["descripcion"] == "Pasta con pollo ×1.5"
+    menu = {"nombre": "Semana 1", "semana": "2026-12-14", "autor": "jarvis", "dias": [
+        [{"momento": "comida", "plato_id": pasta["id"]}, {"momento": "cena", "plato_id": tortilla["id"]}],
+        [{"momento": "comida", "plato_id": pasta["id"], "raciones": 2}, {"momento": "cena", "descripcion": "fuera"}]]}
+    m = cliente.post("/api/menus", json=menu).json()
+    assert m["totales_dia"][0]["kcal"] == 1110 and m["dias"][0][0]["plato"] == "Pasta con pollo"
+    assert cliente.post("/api/menus", json={**menu, "dias": [[{"momento": "cena", "plato_id": 99}]]}).status_code == 400
+    assert cliente.post("/api/menus", json={**menu, "dias": [[{"momento": "cena"}]]}).status_code == 400
+    cliente.post("/api/compra", json={"articulo": "Macarrones"})          # ya estaba: no se duplica
+    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
+    assert r["ya_estaban"] == 1
+    assert {a["articulo"]: a["cantidad"] for a in r["anadidos"]} == {"Pechuga de pollo": "600 g", "Huevos": "3"}
+    lista = cliente.get("/api/compra").json()
+    assert len(lista) == 3
+    cliente.patch(f"/api/compra/{lista[0]['id']}", json={"hecho": True})
+    assert cliente.post("/api/compra/limpiar").json() == {"quitados": 1}
+    assert len(cliente.get("/api/menus?semana=2026-12-14").json()) == 1
+
+
+def test_probados_pasan_a_gustos(cliente):
+    cliente.post("/api/probados", json={"alimento": "Pavo empanado", "fecha": "2026-12-14", "propuesto": True,
+                                        "parecido_a": "nuggets"})
+    r = cliente.post("/api/probados", json={"alimento": "pavo empanado", "fecha": "2026-12-16",
+                                            "valoracion": "me_gusta"}).json()
+    assert r["propuesto"] == 1 and r["valoracion"] == "me_gusta"             # completa la propuesta
+    assert len(cliente.get("/api/probados").json()) == 1
+    assert cliente.get("/api/gustos").json()["me_gusta"][0]["alimento"] == "pavo empanado"
+    cliente.post("/api/probados", json={"alimento": "Sepia", "fecha": "2026-12-17", "valoracion": "no",
+                                        "nota": "la textura"})
+    assert cliente.get("/api/gustos").json()["no"] == [{"alimento": "Sepia", "matiz": "la textura"}]
+
+
+def test_sumar_cantidades():
+    from app.cocina import sumar_cantidades
+    assert sumar_cantidades({"150 g": 9}) == "1,35 kg"
+    assert sumar_cantidades({"200 ml": 2, "1 lata": 3, "2": 2}) == "400 ml + 4 + 1 lata ×3"
+    assert sumar_cantidades({"una pizca": 1}) == "una pizca"
+
+
+def test_suplementos(cliente):
+    cliente.patch("/api/perfil", json=PERFIL)       # entrena lunes, miércoles y viernes
+    crea = cliente.post("/api/suplementos", json={"nombre": "Creatina", "dosis": "5 g", "momento": "manana"}).json()
+    pre = cliente.post("/api/suplementos", json={"nombre": "Cafeína", "dosis": "200 mg", "momento": "pre_entreno",
+                                                 "dias": "entreno"}).json()
+    assert cliente.post("/api/suplementos", json={"nombre": "x", "momento": "siempre"}).status_code == 422
+    lunes = cliente.get("/api/suplementos/dia?f=2026-12-14").json()
+    martes = cliente.get("/api/suplementos/dia?f=2026-12-15").json()
+    assert [s["nombre"] for s in lunes] == ["Creatina", "Cafeína"] and [s["nombre"] for s in martes] == ["Creatina"]
+    cliente.put(f"/api/suplementos/{crea['id']}/tomas/2026-12-14")
+    cliente.put(f"/api/suplementos/{crea['id']}/tomas/2026-12-14")          # dos veces: sigue siendo una toma
+    r = cliente.get("/api/resumen?fecha=2026-12-14").json()
+    assert [(s["nombre"], s["tomado"]) for s in r["suplementos"]] == [("Creatina", True), ("Cafeína", False)]
+    cliente.delete(f"/api/suplementos/{crea['id']}/tomas/2026-12-14")
+    assert cliente.get("/api/suplementos/dia?f=2026-12-14").json()[0]["tomado"] is False
+    cliente.put(f"/api/suplementos/{pre['id']}", json={**pre, "activo": False})
+    assert len(cliente.get("/api/suplementos/dia?f=2026-12-14").json()) == 1
+    assert cliente.delete(f"/api/suplementos/{pre['id']}").status_code == 204
+    assert cliente.put("/api/suplementos/999/tomas/2026-12-14").status_code == 404
+    assert cliente.get("/api/suplementos/constancia?dias=7").json()[0]["nombre"] == "Creatina"
+
+
+def test_manifest_e_iconos(cliente):
+    assert cliente.get("/manifest.webmanifest").json()["display"] == "standalone"
+    assert cliente.get("/icono.svg").headers["content-type"].startswith("image/svg")
+    assert cliente.get("/icono-180.png").status_code == 200
+    assert cliente.get("/salud").json() == {"ok": True}
+    assert cliente.get("/main.py").status_code == 404

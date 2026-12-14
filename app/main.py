@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import calculos
+from . import calculos, cocina, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -44,7 +44,7 @@ def _bd() -> sqlite3.Connection:
     c = sqlite3.connect(DATOS / "salud.db")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
-    c.executescript(ESQUEMA)
+    c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
     return c
 
 
@@ -61,11 +61,18 @@ def _fecha(texto: str) -> date:
 
 # --- modelos -----------------------------------------------------------------------------------------------------
 class Comida(BaseModel):
-    descripcion: str = Field(min_length=1, max_length=500)
-    kcal: float = Field(ge=0, le=10000)
-    proteina: float = Field(ge=0, le=1000)
-    hidratos: float = Field(ge=0, le=2000)
-    grasa: float = Field(ge=0, le=1000)
+    """Con macros estimados, o con un producto de la despensa (gramos o unidades de su ración) o un plato guardado
+    (raciones), y entonces las cuentas las hace la app."""
+    descripcion: str | None = Field(None, min_length=1, max_length=500)
+    kcal: float | None = Field(None, ge=0, le=10000)
+    proteina: float | None = Field(None, ge=0, le=1000)
+    hidratos: float | None = Field(None, ge=0, le=2000)
+    grasa: float | None = Field(None, ge=0, le=1000)
+    producto_id: int | None = None
+    gramos: float | None = Field(None, gt=0, le=5000)
+    unidades: float | None = Field(None, gt=0, le=50)
+    plato_id: int | None = None
+    raciones: float | None = Field(None, gt=0, le=10)
     cuando: datetime | None = None      # por defecto, ahora (hora de Madrid)
     nota: str | None = Field(None, max_length=500)
 
@@ -196,10 +203,18 @@ def cambiar_perfil(cambios: dict):
 @app.post("/api/comidas", status_code=201)
 def apuntar_comida(comida: Comida):
     with closing(_bd()) as c:
+        if comida.producto_id is not None or comida.plato_id is not None:
+            macros, descripcion = cocina.macros_de(c, comida.producto_id, comida.gramos, comida.unidades,
+                                                   comida.plato_id, comida.raciones)
+            descripcion = comida.descripcion or descripcion
+        elif comida.descripcion and None not in (comida.kcal, comida.proteina, comida.hidratos, comida.grasa):
+            macros, descripcion = {k: getattr(comida, k) for k in cocina.MACROS}, comida.descripcion
+        else:
+            raise HTTPException(400, "Hace falta descripción y macros, o un producto_id o plato_id")
         cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (_local(comida.cuando), comida.descripcion.strip(), comida.kcal, comida.proteina,
-                         comida.hidratos, comida.grasa, comida.nota))
+                        (_local(comida.cuando), descripcion.strip(), macros["kcal"], macros["proteina"],
+                         macros["hidratos"], macros["grasa"], comida.nota))
         c.commit()
         return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (cur.lastrowid,)).fetchone())
 
@@ -270,6 +285,11 @@ def cambiar_dia(fecha: str, dia: Dia):
         return _dia(c, date.fromisoformat(f))
 
 
+app.include_router(cocina.crear_router(lambda: _bd()))
+app.include_router(suplementos.crear_router(lambda: _bd(), _fecha,
+                                            lambda c, d: _es_entreno(_perfil(c), _dia(c, d), d)))
+
+
 # --- resúmenes ---------------------------------------------------------------------------------------------------
 @app.get("/api/resumen")
 def resumen(fecha: str | None = None):
@@ -279,12 +299,13 @@ def resumen(fecha: str | None = None):
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
         comidas, dia = _comidas(c, f, f), _dia(c, f)
         peso_dia = c.execute("SELECT kg, grasa_pct FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
+        supl = suplementos.del_dia(c, f, _es_entreno(perfil, dia, f))
     total = _sumar(comidas)
     calc = _calculo(perfil, pesos, kcal_dia, f, dia)
     falta = ({k: calc["objetivo"][k] - total[k] for k in total} if calc["objetivo"] else None)
     return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
             "comidas": comidas, "dia": dia, "peso": peso_dia["kg"] if peso_dia else None,
-            "grasa_pct": peso_dia["grasa_pct"] if peso_dia else None, **calc}
+            "grasa_pct": peso_dia["grasa_pct"] if peso_dia else None, "suplementos": supl, **calc}
 
 
 @app.get("/api/tendencia")
@@ -320,3 +341,17 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
             "medias_dias_apuntados": medias,
             "variacion_peso": round(con_peso[-1] - con_peso[0], 2) if len(con_peso) > 1 else None,
             "gasto": _calculo(perfil, pesos, kcal_dia, fin, None)["gasto"], "serie": serie}
+
+
+# Al final: no tiene que tapar /salud ni ninguna otra ruta de un solo tramo
+ESTATICOS_PUBLICOS = {"manifest.webmanifest": "application/manifest+json", "icono.svg": "image/svg+xml",
+                      "icono-180.png": "image/png", "icono-512.png": "image/png"}
+
+
+@app.get("/{nombre}", include_in_schema=False)
+def estatico(nombre: str):
+    """El manifest y los iconos, para añadirla a la pantalla de inicio del iPhone como una app."""
+    if nombre not in ESTATICOS_PUBLICOS:
+        raise HTTPException(404, "No existe")
+    return FileResponse(ESTATICOS / nombre, media_type=ESTATICOS_PUBLICOS[nombre],
+                        headers={"Cache-Control": "public, max-age=86400"})

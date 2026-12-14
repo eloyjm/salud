@@ -22,8 +22,10 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 | Fichero | Qué hace |
 |---|---|
 | `app/main.py` | FastAPI: la página y la API. SQLite en `datos/salud.db` (perfil, comidas, pesos, días) |
+| `app/cocina.py` | Gustos, despensa (con Open Food Facts por código de barras), platos, menús, lista de la compra y probados |
+| `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
 | `app/calculos.py` | Gasto, objetivos, macros, IMC y tendencia de peso (funciones puras) |
-| `static/index.html` | El dashboard: el día (con navegación), comidas, calorías y proteína de 30 días, peso de 90 |
+| `static/index.html` | La app (se añade a la pantalla de inicio del iPhone: `manifest.webmanifest` e iconos): Hoy (anillo de kcal, macros, suplementos para marcar, comidas), Entreno, Cocina (menú, platos, despensa, gustos, probados, suplementos), Compra y Progreso (peso y % grasa, kcal, proteína, constancia) |
 | `scripts/instalar.sh` | Instala o actualiza todo como eloy: clon en `~/salud`, servicio de usuario, despliegue y `tailscale serve` |
 | `scripts/desplegar.sh` | `salud-github.timer` cada 5 min: tests → copia de la BD → avance → reinicio → `/salud` → vuelta atrás |
 
@@ -32,6 +34,14 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   proteina_g_kg, grasa_g_kg, notas)
 - `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>`
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
+- Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
+  `PUT|DELETE /api/productos/<id>`, `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el
+  código); `GET|POST /api/platos`, `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
+  `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>`, `POST /api/compra/limpiar`,
+  `POST /api/compra/desde-menu/<id>`; `GET|POST /api/probados` (con valoración pasa a gustos)
+- Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
+  `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
+- Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`
 - `GET /api/resumen?fecha` (el día frente al objetivo), `GET /api/tendencia?dias&hasta`, `GET /salud`
 
 ## Desplegar
