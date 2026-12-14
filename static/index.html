@@ -131,6 +131,7 @@ async function pintarDia() {
     [r.entreno ? "Día de entreno" : "Día de descanso", ""],
     ["Gasto estimado", r.gasto.kcal ? `${n(r.gasto.kcal)} kcal (${r.gasto.fuente === "adaptativo" ? "real" : "fórmula"})` : null],
     ["Peso", r.peso ? `${r.peso.toLocaleString("es-ES")} kg` : null],
+    ["Grasa corporal", r.grasa_pct ? `${r.grasa_pct.toLocaleString("es-ES")} %` : null],
     ["Tendencia", r.peso_tendencia ? `${r.peso_tendencia.toLocaleString("es-ES")} kg` : null],
     ["Pasos", d.pasos != null ? n(d.pasos) : null],
     ["Sueño", d.sueno_h != null ? `${d.sueno_h.toLocaleString("es-ES")} h` : null],
@@ -190,6 +191,8 @@ async function pintarTendencias() {
   $("periodo").innerHTML = [
     `Días apuntados (30): <b>${t30.dias_apuntados}</b>`,
     m ? `Media: <b>${n(m.kcal)} kcal · ${n(m.proteina)} g proteína</b>` : null,
+    (() => { const g = t30.serie.filter((d) => d.grasa_pct); return g.length > 1 ?
+      `Grasa corporal: <b>${g[0].grasa_pct.toLocaleString("es-ES")} → ${g[g.length - 1].grasa_pct.toLocaleString("es-ES")} %</b>` : null; })(),
     t30.variacion_peso != null ? `Peso en 30 días: <b>${t30.variacion_peso > 0 ? "+" : ""}${t30.variacion_peso.toLocaleString("es-ES")} kg</b>` : null,
   ].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
   const objetivo = { definir: "definir", volumen: "volumen", mantener: "mantener", recomposicion: "recomposición" }[p.objetivo];

@@ -108,3 +108,11 @@ def test_reparto_semanal_mantiene_la_media():
 
 def test_definir_baja_calorias():
     assert calculos.objetivos({"objetivo": "definir"}, 80, 2500, False)["kcal"] == 2500 - round(0.4 * 7700 / 7)
+
+
+def test_peso_con_grasa_y_sin_ella_la_conserva(cliente):
+    assert cliente.put("/api/pesos/2026-12-14", json={"kg": 80, "grasa_pct": 18.5}).json()["grasa_pct"] == 18.5
+    assert cliente.put("/api/pesos/2026-12-14", json={"kg": 79.9}).json() == {"fecha": "2026-12-14", "kg": 79.9,
+                                                                             "grasa_pct": 18.5}
+    assert cliente.get("/api/resumen?fecha=2026-12-14").json()["grasa_pct"] == 18.5
+    assert cliente.put("/api/pesos/2026-12-14", json={"kg": 80, "grasa_pct": 90}).status_code == 422

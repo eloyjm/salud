@@ -31,7 +31,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - `GET|PATCH /api/perfil` (nacimiento, sexo, altura_cm, actividad, objetivo, ritmo_kg_semana, dias_entreno 0=lunes,
   proteina_g_kg, grasa_g_kg, notas)
 - `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>`
-- `PUT|DELETE /api/pesos/<fecha>`, `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
+- `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
 - `GET /api/resumen?fecha` (el día frente al objetivo), `GET /api/tendencia?dias&hasta`, `GET /salud`
 
 ## Desplegar

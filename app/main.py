@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS comidas (
     id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
     kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT);
 CREATE INDEX IF NOT EXISTS comidas_cuando ON comidas (cuando);
-CREATE TABLE IF NOT EXISTS pesos (fecha TEXT PRIMARY KEY, kg REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS pesos (fecha TEXT PRIMARY KEY, kg REAL NOT NULL, grasa_pct REAL);
 CREATE TABLE IF NOT EXISTS dias (fecha TEXT PRIMARY KEY, entreno INTEGER, pasos INTEGER, kcal_ejercicio REAL,
     sueno_h REAL, nota TEXT);
 """
@@ -82,6 +82,7 @@ class CambioComida(BaseModel):
 
 class Peso(BaseModel):
     kg: float = Field(gt=20, lt=400)
+    grasa_pct: float | None = Field(None, gt=2, lt=70)   # % de grasa corporal de la báscula (opcional)
 
 
 class Dia(BaseModel):
@@ -240,10 +241,12 @@ def borrar_comida(id: int):
 def apuntar_peso(fecha: str, peso: Peso):
     f = _fecha(fecha).isoformat()
     with closing(_bd()) as c:
-        c.execute("INSERT INTO pesos (fecha, kg) VALUES (?, ?) ON CONFLICT(fecha) DO UPDATE SET kg = excluded.kg",
-                  (f, peso.kg))
+        c.execute("INSERT INTO pesos (fecha, kg, grasa_pct) VALUES (?, ?, ?) ON CONFLICT(fecha) DO UPDATE SET "
+                  "kg = excluded.kg, grasa_pct = COALESCE(excluded.grasa_pct, pesos.grasa_pct)",
+                  (f, peso.kg, peso.grasa_pct))
         c.commit()
-    return {"fecha": f, "kg": peso.kg}
+        fila = c.execute("SELECT kg, grasa_pct FROM pesos WHERE fecha = ?", (f,)).fetchone()
+    return {"fecha": f, "kg": fila["kg"], "grasa_pct": fila["grasa_pct"]}
 
 
 @app.delete("/api/pesos/{fecha}")
@@ -275,12 +278,13 @@ def resumen(fecha: str | None = None):
     with closing(_bd()) as c:
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
         comidas, dia = _comidas(c, f, f), _dia(c, f)
-        peso_dia = c.execute("SELECT kg FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
+        peso_dia = c.execute("SELECT kg, grasa_pct FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
     total = _sumar(comidas)
     calc = _calculo(perfil, pesos, kcal_dia, f, dia)
     falta = ({k: calc["objetivo"][k] - total[k] for k in total} if calc["objetivo"] else None)
     return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
-            "comidas": comidas, "dia": dia, "peso": peso_dia[0] if peso_dia else None, **calc}
+            "comidas": comidas, "dia": dia, "peso": peso_dia["kg"] if peso_dia else None,
+            "grasa_pct": peso_dia["grasa_pct"] if peso_dia else None, **calc}
 
 
 @app.get("/api/tendencia")
@@ -294,6 +298,8 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
         info = {r["fecha"]: dict(r) for r in c.execute("SELECT * FROM dias WHERE fecha BETWEEN ? AND ?",
                                                        (ini.isoformat(), fin.isoformat()))}
     peso_de = dict(pesos)
+    with closing(_bd()) as c:
+        grasa_de = dict(c.execute("SELECT fecha, grasa_pct FROM pesos WHERE grasa_pct IS NOT NULL"))
     serie = []
     for n in range(dias):
         f = ini + timedelta(days=n)
@@ -301,6 +307,7 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
         del_dia = [x for x in comidas if x["cuando"].startswith(clave)]
         calc = _calculo(perfil, pesos, kcal_dia, f, info.get(clave))
         serie.append({"fecha": clave, "comidas": len(del_dia), **_sumar(del_dia), "peso": peso_de.get(clave),
+                      "grasa_pct": grasa_de.get(clave),
                       "peso_tendencia": calc["peso_tendencia"], "entreno": calc["entreno"],
                       "objetivo_kcal": calc["objetivo"]["kcal"] if calc["objetivo"] else None,
                       "objetivo_proteina": calc["objetivo"]["proteina"] if calc["objetivo"] else None,
