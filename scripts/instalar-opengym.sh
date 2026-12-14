@@ -13,6 +13,8 @@
 #  - opengym.service (usuario eloy): la API en el puerto 8510 (escucha en todas las interfaces; ufw lo cierra).
 #  - nginx (solo 127.0.0.1:8500): la web y /api hacia la API, en un mismo origen (lo piden las passkeys).
 #  - tailscale serve https://eloydev…:10004 → 127.0.0.1:8500.
+#  - El servidor MCP de openGym (mcp/), con tsx porque importa .ts del frontend: Jarvis lo lanza
+#    (node --import …/tsx/dist/esm/index.mjs mcp/src/index.js) para ver entrenos y crear o cambiar rutinas.
 set -euo pipefail
 VERSION=v1.4.7
 REPO=https://github.com/DuarteSantos8/openGym.git
@@ -41,7 +43,9 @@ systemd-run --quiet --wait --collect --uid="$USUARIO" --gid="$USUARIO" -p Memory
     set -e
     cd frontend && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run build --silent
     cp -r ../catalogue/media dist/exercise-media
-    cd ../api && npm ci --omit=dev --omit=optional --no-audit --no-fund --loglevel=error'
+    cd ../api && npm ci --omit=dev --omit=optional --no-audit --no-fund --loglevel=error
+    cd ../mcp && npm ci --omit=dev --no-audit --no-fund --loglevel=error
+    npm install --no-save --no-audit --no-fund --loglevel=error tsx@4'
 [[ -f "$APP/frontend/dist/index.html" ]] || { echo "!! La web no se ha compilado" >&2; exit 1; }
 install -d -o "$USUARIO" -g "$USUARIO" -m 700 "$DATOS"
 
