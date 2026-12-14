@@ -21,7 +21,9 @@ CATALOGO = Path(os.environ.get("SALUD_OPENGYM_CATALOGO", Path.home() / "opengym"
 CACHE_S = 60
 TRANSPORTE = None   # los tests ponen aquí un httpx.MockTransport
 MUSCULOS = {"pectorals": "pecho", "lats": "dorsales", "upper back": "espalda alta", "traps": "trapecios",
-            "delts": "hombros", "biceps": "bíceps", "triceps": "tríceps", "forearms": "antebrazos",
+            "delts": "hombros", "front delts": "hombro frontal", "side delts": "hombro lateral",
+            "rear delts": "hombro posterior", "obliques": "oblicuos", "shins": "tibiales", "hip flexors": "flexores de cadera",
+            "biceps": "bíceps", "triceps": "tríceps", "forearms": "antebrazos",
             "quads": "cuádriceps", "hamstrings": "isquios", "glutes": "glúteos", "calves": "gemelos",
             "abs": "abdominales", "abductors": "abductores", "adductors": "aductores", "spine": "lumbares",
             "serratus anterior": "serrato", "levator scapulae": "cuello", "cardiovascular system": "cardio"}
