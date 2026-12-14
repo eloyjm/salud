@@ -46,6 +46,33 @@
   nav button:disabled { opacity: .4; cursor: default; }
   .aviso { background: var(--tarjeta); border: 1px dashed var(--linea); border-radius: 14px; padding: 14px;
            margin-bottom: 12px; color: var(--suave); }
+  .pestanas { display: flex; gap: 6px; margin: 0 0 14px; position: sticky; top: 0; background: var(--fondo);
+               padding: 8px 0; z-index: 1; }
+  .pestanas a { flex: 1; text-align: center; padding: 8px 0; border-radius: 10px; color: var(--suave);
+                text-decoration: none; font-weight: 600; border: 1px solid var(--linea); background: var(--tarjeta); }
+  .pestanas a.activa { color: var(--fondo); background: var(--texto); border-color: var(--texto); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { border-radius: 999px; padding: 3px 10px; font-size: 13px; border: 1px solid var(--linea); }
+  .chip small { color: var(--suave); }
+  .chip.no { background: color-mix(in srgb, var(--grasa) 14%, transparent); }
+  .chip.a_veces { background: color-mix(in srgb, var(--hc) 14%, transparent); }
+  .chip.me_gusta { background: color-mix(in srgb, var(--kcal) 14%, transparent); }
+  h3 { font-size: 13px; margin: 10px 0 6px; color: var(--suave); font-weight: 600; }
+  table.menu { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.menu td { border-top: 1px solid var(--linea); padding: 6px 4px; vertical-align: top; }
+  table.menu td:first-child { color: var(--suave); width: 64px; }
+  ul.compra { list-style: none; margin: 0; padding: 0; }
+  ul.compra li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--linea); }
+  ul.compra li:first-child { border-top: 0; }
+  ul.compra li.hecho span { text-decoration: line-through; color: var(--suave); }
+  ul.compra input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--acento); }
+  ul.compra small { color: var(--suave); margin-left: auto; text-align: right; }
+  form.anadir { display: flex; gap: 6px; margin-top: 10px; }
+  form.anadir input { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 8px;
+                      border: 1px solid var(--linea); background: var(--fondo); color: var(--texto); }
+  .boton { background: var(--tarjeta); color: var(--texto); border: 1px solid var(--linea); border-radius: 8px;
+           padding: 7px 12px; font: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
   @media (max-width: 480px) { .cifras { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
@@ -53,6 +80,9 @@
 <main>
   <h1>Salud</h1>
   <p class="sub" id="perfil">Cargando…</p>
+  <div class="pestanas"><a href="#dia" data-p="dia">Día</a><a href="#cocina" data-p="cocina">Cocina</a>
+    <a href="#compra" data-p="compra">Compra</a></div>
+  <div id="p-dia">
   <nav>
     <button id="antes" aria-label="Día anterior">‹</button>
     <strong id="fecha"></strong>
@@ -86,6 +116,20 @@
       <span style="--c:var(--suave)">Pesajes</span></div>
     <p class="datos" id="periodo" style="margin:10px 0 0"></p>
   </section>
+  </div>
+  <div id="p-cocina" hidden>
+    <section class="tarjeta"><h2>Menú de la semana</h2><div id="menu"></div></section>
+    <section class="tarjeta"><h2>Gustos</h2><div id="gustos"></div></section>
+    <section class="tarjeta"><h2>Platos</h2><ul class="comidas" id="platos"></ul></section>
+    <section class="tarjeta"><h2>Despensa</h2><ul class="comidas" id="despensa"></ul></section>
+    <section class="tarjeta"><h2>Probados</h2><ul class="comidas" id="probados"></ul></section>
+  </div>
+  <div id="p-compra" hidden>
+    <section class="tarjeta"><h2>Lista de la compra</h2><ul class="compra" id="compra"></ul>
+      <form class="anadir" id="anadir"><input id="articulo" placeholder="Añadir… (p. ej. leche, 2 bricks)"
+        autocomplete="off"><button class="boton">Añadir</button></form>
+      <p style="margin:12px 0 0"><button class="boton" id="limpiar">Quitar lo comprado</button></p></section>
+  </div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -203,6 +247,79 @@ async function pintarTendencias() {
 
 pintarDia().catch((e) => { $("aviso").innerHTML = `<div class="aviso">No he podido cargar el día: ${e.message}</div>`; });
 pintarTendencias().catch((e) => console.error(e));
+
+// --- pestañas --------------------------------------------------------------------------------------------------
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x]);
+const DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const MOMENTO = { desayuno: "Desayuno", media_manana: "Media mañana", comida: "Comida", merienda: "Merienda",
+                  cena: "Cena", picoteo: "Picoteo" };
+function pestana() {
+  const p = (location.hash || "#dia").slice(1);
+  for (const id of ["dia", "cocina", "compra"]) $("p-" + id).hidden = id !== p;
+  document.querySelectorAll(".pestanas a").forEach((a) => a.classList.toggle("activa", a.dataset.p === p));
+  if (p === "cocina") pintarCocina().catch((e) => console.error(e));
+  if (p === "compra") pintarCompra().catch((e) => console.error(e));
+}
+window.addEventListener("hashchange", pestana);
+
+function lunes() {
+  const d = new Date(hoyISO() + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
+}
+async function pintarCocina() {
+  const [gustos, platos, productos, probados, menus] = await Promise.all([api("/api/gustos"), api("/api/platos"),
+    api("/api/productos"), api("/api/probados"), api("/api/menus")]);
+  const m = menus.find((x) => x.semana === lunes()) || null;
+  $("menu").innerHTML = !m ? `<p class="vacio">No hay menú para esta semana. Pídeselo a Jarvis o díctale el tuyo.</p>` :
+    `<p class="datos" style="margin:0 0 8px"><b>${esc(m.nombre)}</b> · ${m.autor === "jarvis" ? "propuesto por Jarvis" : "tuyo"}</p>
+     <table class="menu">${m.dias.map((d, i) => `<tr><td>${DIAS[i]}<br><small>${n(m.totales_dia[i].kcal)} kcal</small></td><td>${
+       d.map((t) => `${MOMENTO[t.momento]}: <b>${esc(t.plato || t.descripcion)}</b>${t.raciones !== 1 ? ` ×${t.raciones}` : ""}`).join("<br>")
+     }</td></tr>`).join("")}</table>`;
+  const grupo = (k, titulo) => gustos[k].length ? `<h3>${titulo}</h3><div class="chips">${gustos[k].map((g) =>
+    `<span class="chip ${k}">${esc(g.alimento)}${g.matiz ? ` <small>· ${esc(g.matiz)}</small>` : ""}</span>`).join("")}</div>` : "";
+  $("gustos").innerHTML = (grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones") +
+    grupo("no", "No lo como")) || `<p class="vacio">Todavía nada. Cuéntale a Jarvis lo que comes y lo que no.</p>`;
+  $("platos").innerHTML = platos.length ? platos.map((p) => `<li><span>${esc(p.nombre)}${p.ingredientes.length ?
+    `<br><small class="vacio">${p.ingredientes.map((i) => esc(i.nombre)).join(", ")}</small>` : ""}</span>
+    <span class="macros">${n(p.kcal)} kcal<br>P ${n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}</span></li>`).join("")
+    : `<li class="vacio">Sin platos guardados. Dile a Jarvis «guarda esto como mi desayuno de siempre».</li>`;
+  $("despensa").innerHTML = productos.length ? productos.map((p) => `<li><span>${esc(p.nombre)}${p.marca ?
+    ` <small class="vacio">${esc(p.marca)}</small>` : ""}${p.racion ? `<br><small class="vacio">ración: ${esc(p.racion)}${
+    p.racion_g ? ` (${n(p.racion_g)} g)` : ""}</small>` : ""}</span><span class="macros">${n(p.kcal)} kcal/100 g<br>P ${
+    n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}</span></li>`).join("")
+    : `<li class="vacio">Vacía. Mándale a Jarvis una foto de la etiqueta de un producto.</li>`;
+  const VAL = { me_gusta: "👍 Le gusta", normal: "😐 Normal", no: "👎 No" };
+  $("probados").innerHTML = probados.length ? probados.map((p) => `<li><span>${esc(p.alimento)}${p.parecido_a ?
+    ` <small class="vacio">(como ${esc(p.parecido_a)})</small>` : ""}${p.nota ? `<br><small class="vacio">${esc(p.nota)}</small>` : ""}</span>
+    <span class="macros">${p.valoracion ? VAL[p.valoracion] : "Pendiente"}<br>${p.fecha.slice(8, 10)}/${p.fecha.slice(5, 7)}</span></li>`).join("")
+    : `<li class="vacio">Nada todavía. Jarvis te irá proponiendo cosas parecidas a lo que ya te gusta.</li>`;
+}
+
+async function enviar(ruta, metodo, cuerpo) {
+  const r = await fetch(ruta, { method: metodo, headers: { "Content-Type": "application/json" },
+                                body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+  if (!r.ok) throw new Error(`${ruta}: ${r.status}`);
+}
+async function pintarCompra() {
+  const lista = await api("/api/compra");
+  $("compra").innerHTML = lista.length ? lista.map((a) => `<li class="${a.hecho ? "hecho" : ""}"><input type="checkbox"
+    data-id="${a.id}" ${a.hecho ? "checked" : ""} aria-label="${esc(a.articulo)}"><span>${esc(a.articulo)}</span>
+    <small>${esc(a.cantidad || "")}${a.origen && a.origen !== "a mano" ? `<br>${esc(a.origen)}` : ""}</small></li>`).join("")
+    : `<li class="vacio">La lista está vacía.</li>`;
+}
+$("compra").addEventListener("change", async (e) => {
+  if (e.target.dataset.id) { await enviar(`/api/compra/${e.target.dataset.id}`, "PATCH", { hecho: e.target.checked }); pintarCompra(); }
+});
+$("anadir").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const texto = $("articulo").value.trim();
+  if (!texto) return;
+  const [articulo, ...resto] = texto.split(",");
+  await enviar("/api/compra", "POST", { articulo: articulo.trim(), cantidad: resto.join(",").trim() || null });
+  $("articulo").value = ""; pintarCompra();
+});
+$("limpiar").onclick = async () => { await enviar("/api/compra/limpiar", "POST"); pintarCompra(); };
+pestana();
 </script>
 </body>
 </html>

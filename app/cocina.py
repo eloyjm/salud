@@ -1,0 +1,458 @@
+"""Cocina: gustos (lo que come y lo que no), despensa (productos con sus macros), platos, menús, lista de la compra y
+lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy se va a comer.
+
+- Gustos: un alimento por fila con su nivel (no, a_veces, me_gusta) y un matiz («solo si no se nota»).
+- Despensa: productos con macros por 100 g y su ración (de la etiqueta, de Open Food Facts o estimados). Con ellos,
+  una comida se apunta con gramos o unidades y las cuentas son exactas.
+- Platos: comidas de siempre, con macros por ración e ingredientes (para la lista de la compra).
+- Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
+- Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
+"""
+import json
+import re
+import unicodedata
+from contextlib import closing
+from typing import Literal
+
+import httpx
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel, Field
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NULL, nivel TEXT NOT NULL,
+    matiz TEXT, actualizado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, marca TEXT,
+    codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
+    azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT);
+CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
+    proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
+    preparacion TEXT, nota TEXT);
+CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, semana TEXT, dias TEXT NOT NULL,
+    autor TEXT NOT NULL DEFAULT 'eloy');
+CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
+    hecho INTEGER NOT NULL DEFAULT 0, origen TEXT);
+CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
+    valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
+"""
+NIVELES = ("no", "a_veces", "me_gusta")
+DE_VALORACION = {"me_gusta": "me_gusta", "normal": "a_veces", "no": "no"}
+MOMENTOS = ("desayuno", "media_manana", "comida", "merienda", "cena", "picoteo")
+TRANSPORTE_OFF = None   # los tests ponen aquí un httpx.MockTransport
+OFF = "https://world.openfoodfacts.org/api/v2/product/{codigo}.json"
+MACROS = ("kcal", "proteina", "hidratos", "grasa")
+
+
+def clave(texto: str) -> str:
+    """«Cebolla » y «cebolla» son el mismo alimento: minúsculas, sin tildes ni espacios de más."""
+    sin = unicodedata.normalize("NFKD", texto.strip().lower())
+    return " ".join("".join(ch for ch in sin if not unicodedata.combining(ch)).split())
+
+
+# --- modelos -----------------------------------------------------------------------------------------------------
+class Gusto(BaseModel):
+    alimento: str = Field(min_length=1, max_length=100)
+    nivel: Literal["no", "a_veces", "me_gusta"]
+    matiz: str | None = Field(None, max_length=300)
+
+
+class Producto(BaseModel):
+    nombre: str = Field(min_length=1, max_length=150)
+    marca: str | None = Field(None, max_length=100)
+    codigo: str | None = Field(None, pattern=r"^\d{6,14}$")
+    kcal: float = Field(ge=0, le=900)            # todo por 100 g (o 100 ml)
+    proteina: float = Field(ge=0, le=100)
+    hidratos: float = Field(ge=0, le=100)
+    grasa: float = Field(ge=0, le=100)
+    azucares: float | None = Field(None, ge=0, le=100)
+    fibra: float | None = Field(None, ge=0, le=100)
+    sal: float | None = Field(None, ge=0, le=100)
+    racion_g: float | None = Field(None, gt=0, le=2000)
+    racion: str | None = Field(None, max_length=100)   # «1 yogur», «2 rebanadas»
+    fuente: Literal["etiqueta", "openfoodfacts", "estimado"] = "etiqueta"
+    nota: str | None = Field(None, max_length=300)
+
+
+class Ingrediente(BaseModel):
+    nombre: str = Field(min_length=1, max_length=100)
+    cantidad: str | None = Field(None, max_length=60)   # por ración: «120 g», «1 lata»
+    producto_id: int | None = None
+
+
+class Plato(BaseModel):
+    nombre: str = Field(min_length=1, max_length=120)
+    kcal: float = Field(ge=0, le=5000)                  # por ración
+    proteina: float = Field(ge=0, le=500)
+    hidratos: float = Field(ge=0, le=1000)
+    grasa: float = Field(ge=0, le=500)
+    ingredientes: list[Ingrediente] = []
+    preparacion: str | None = Field(None, max_length=2000)
+    nota: str | None = Field(None, max_length=300)
+
+
+class Toma(BaseModel):
+    momento: Literal["desayuno", "media_manana", "comida", "merienda", "cena", "picoteo"]
+    plato_id: int | None = None
+    descripcion: str | None = Field(None, max_length=200)   # si no es un plato guardado
+    raciones: float = Field(1, gt=0, le=10)
+
+
+class Menu(BaseModel):
+    nombre: str = Field(min_length=1, max_length=120)
+    semana: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")   # el lunes; sin semana, es una plantilla
+    dias: list[list[Toma]] = Field(min_length=1, max_length=7)            # [lunes, martes, …]
+    autor: Literal["eloy", "jarvis"] = "eloy"
+
+
+class Articulo(BaseModel):
+    articulo: str = Field(min_length=1, max_length=120)
+    cantidad: str | None = Field(None, max_length=60)
+
+
+class Marca(BaseModel):
+    hecho: bool
+
+
+class Probado(BaseModel):
+    alimento: str = Field(min_length=1, max_length=100)
+    fecha: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    valoracion: Literal["me_gusta", "normal", "no"] | None = None   # None: propuesto, sin probar aún
+    nota: str | None = Field(None, max_length=300)
+    propuesto: bool = False
+    parecido_a: str | None = Field(None, max_length=100)   # el alimento que ya le gusta del que se parte
+
+
+# --- comidas desde la despensa o los platos ----------------------------------------------------------------------
+def macros_de(c, producto_id: int | None, gramos: float | None, unidades: float | None,
+              plato_id: int | None, raciones: float | None) -> tuple[dict, str]:
+    """Macros (y una descripción) de una comida hecha con un producto de la despensa o un plato guardado."""
+    if plato_id is not None:
+        p = c.execute("SELECT * FROM platos WHERE id = ?", (plato_id,)).fetchone()
+        if not p:
+            raise HTTPException(404, "Ese plato no existe")
+        r = raciones or 1
+        return {k: round(p[k] * r, 1) for k in MACROS}, p["nombre"] + (f" ×{r:g}" if r != 1 else "")
+    p = c.execute("SELECT * FROM productos WHERE id = ?", (producto_id,)).fetchone()
+    if not p:
+        raise HTTPException(404, "Ese producto no está en la despensa")
+    if gramos is None:
+        if not p["racion_g"]:
+            raise HTTPException(400, f"«{p['nombre']}» no tiene ración guardada: di los gramos")
+        gramos = p["racion_g"] * (unidades or 1)
+    nombre = p["nombre"] + (f" ({p['marca']})" if p["marca"] else "")
+    return {k: round(p[k] * gramos / 100, 1) for k in MACROS}, f"{nombre}, {gramos:g} g"
+
+
+CANTIDAD = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)?\s*$", re.I)
+A_BASE = {"g": ("g", 1), "kg": ("g", 1000), "ml": ("ml", 1), "l": ("ml", 1000)}
+
+
+def sumar_cantidades(veces: dict[str, float]) -> str:
+    """{«150 g»: 9, «1 lata»: 2} → «1350 g + 1 lata ×2». Gramos y mililitros (y números sueltos) se suman; el resto
+    va tal cual con sus veces."""
+    sumas: dict[str, float] = {}
+    otras = []
+    for cant, n in veces.items():
+        m = CANTIDAD.match(cant)
+        if m:
+            unidad, factor = A_BASE.get((m[2] or "").lower(), ("", 1))
+            sumas[unidad] = sumas.get(unidad, 0) + float(m[1].replace(",", ".")) * factor * n
+        else:
+            otras.append(f"{cant} ×{n:g}" if n != 1 else cant)
+    partes = []
+    for unidad, total in sumas.items():
+        if unidad and total >= 1000:
+            partes.append(f"{total / 1000:g} {'kg' if unidad == 'g' else 'l'}".replace(".", ","))
+        else:
+            partes.append(f"{total:g} {unidad}".strip().replace(".", ","))
+    return " + ".join(partes + otras)
+
+
+def _fila(f) -> dict:
+    d = dict(f)
+    for k in ("ingredientes", "dias"):
+        if k in d and isinstance(d[k], str):
+            d[k] = json.loads(d[k])
+    return d
+
+
+def crear_router(bd) -> APIRouter:
+    r = APIRouter(prefix="/api")
+
+    # --- gustos ----------------------------------------------------------------------------------------------------
+    @r.get("/gustos")
+    def ver_gustos():
+        with closing(bd()) as c:
+            filas = [dict(f) for f in c.execute("SELECT alimento, nivel, matiz FROM gustos ORDER BY clave")]
+        return {n: [{k: f[k] for k in ("alimento", "matiz")} for f in filas if f["nivel"] == n] for n in NIVELES}
+
+    @r.put("/gustos")
+    def poner_gusto(g: Gusto):
+        with closing(bd()) as c:
+            c.execute("INSERT INTO gustos (clave, alimento, nivel, matiz) VALUES (?, ?, ?, ?) ON CONFLICT(clave) DO "
+                      "UPDATE SET alimento = excluded.alimento, nivel = excluded.nivel, matiz = excluded.matiz, "
+                      "actualizado = datetime('now')", (clave(g.alimento), g.alimento.strip(), g.nivel, g.matiz))
+            c.commit()
+        return g
+
+    @r.delete("/gustos/{alimento}")
+    def quitar_gusto(alimento: str):
+        with closing(bd()) as c:
+            if not c.execute("DELETE FROM gustos WHERE clave = ?", (clave(alimento),)).rowcount:
+                raise HTTPException(404, "Ese alimento no está en sus gustos")
+            c.commit()
+        return Response(status_code=204)
+
+    # --- despensa --------------------------------------------------------------------------------------------------
+    @r.get("/productos")
+    def buscar_productos(q: str | None = None):
+        with closing(bd()) as c:
+            filas = [dict(f) for f in c.execute("SELECT * FROM productos ORDER BY nombre")]
+        if q:
+            palabras = clave(q).split()
+            filas = [f for f in filas if all(p in clave(f"{f['nombre']} {f['marca'] or ''} {f['codigo'] or ''}")
+                                             for p in palabras)]
+        return filas
+
+    @r.post("/productos", status_code=201)
+    def guardar_producto(p: Producto):
+        with closing(bd()) as c:
+            if p.codigo:
+                previo = c.execute("SELECT id FROM productos WHERE codigo = ?", (p.codigo,)).fetchone()
+                if previo:   # el mismo código de barras: se actualiza
+                    return cambiar_producto(previo["id"], p)
+            campos = p.model_dump()
+            cur = c.execute(f"INSERT INTO productos ({', '.join(campos)}) VALUES ({', '.join('?' * len(campos))})",
+                            tuple(campos.values()))
+            c.commit()
+            return dict(c.execute("SELECT * FROM productos WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+    @r.put("/productos/{id}")
+    def cambiar_producto(id: int, p: Producto):
+        campos = p.model_dump()
+        with closing(bd()) as c:
+            if not c.execute(f"UPDATE productos SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
+                             (*campos.values(), id)).rowcount:
+                raise HTTPException(404, "Ese producto no está en la despensa")
+            c.commit()
+            return dict(c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone())
+
+    @r.delete("/productos/{id}")
+    def borrar_producto(id: int):
+        with closing(bd()) as c:
+            if not c.execute("DELETE FROM productos WHERE id = ?", (id,)).rowcount:
+                raise HTTPException(404, "Ese producto no está en la despensa")
+            c.commit()
+        return Response(status_code=204)
+
+    @r.get("/productos/codigo/{codigo}")
+    def por_codigo(codigo: str):
+        """El producto de la despensa con ese código de barras o, si no está, lo que diga Open Food Facts (sin
+        guardarlo: se guarda con POST /productos, revisado). Solo sale del servidor el código de barras."""
+        with closing(bd()) as c:
+            f = c.execute("SELECT * FROM productos WHERE codigo = ?", (codigo,)).fetchone()
+        if f:
+            return {"en_despensa": True, "producto": dict(f)}
+        try:
+            with httpx.Client(timeout=10, transport=TRANSPORTE_OFF,
+                              headers={"User-Agent": "salud-casero/1.0"}) as cli:
+                resp = cli.get(OFF.format(codigo=codigo), params={"fields": "product_name,brands,nutriments,"
+                                                                             "serving_size,serving_quantity"})
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Open Food Facts no responde ({type(e).__name__})")
+        datos = resp.json() if resp.status_code == 200 else {}
+        if not datos.get("product"):
+            raise HTTPException(404, "Ese código no está en Open Food Facts: hace falta la foto de la etiqueta")
+        p, n = datos["product"], datos["product"].get("nutriments") or {}
+
+        def v(k):
+            x = n.get(f"{k}_100g")
+            return round(float(x), 1) if x not in (None, "") else None
+        return {"en_despensa": False, "producto": {
+            "nombre": p.get("product_name") or "", "marca": (p.get("brands") or "").split(",")[0] or None,
+            "codigo": codigo, "kcal": v("energy-kcal"), "proteina": v("proteins"), "hidratos": v("carbohydrates"),
+            "grasa": v("fat"), "azucares": v("sugars"), "fibra": v("fiber"), "sal": v("salt"),
+            "racion_g": float(p["serving_quantity"]) if p.get("serving_quantity") else None,
+            "racion": p.get("serving_size"), "fuente": "openfoodfacts"}}
+
+    # --- platos ----------------------------------------------------------------------------------------------------
+    @r.get("/platos")
+    def ver_platos():
+        with closing(bd()) as c:
+            return [_fila(f) for f in c.execute("SELECT * FROM platos ORDER BY nombre")]
+
+    @r.post("/platos", status_code=201)
+    def guardar_plato(p: Plato):
+        datos = {**p.model_dump(), "ingredientes": json.dumps([i.model_dump() for i in p.ingredientes],
+                                                               ensure_ascii=False)}
+        with closing(bd()) as c:
+            c.execute(f"INSERT INTO platos ({', '.join(datos)}) VALUES ({', '.join('?' * len(datos))}) "
+                      f"ON CONFLICT(nombre) DO UPDATE SET {', '.join(f'{k} = excluded.{k}' for k in datos)}",
+                      tuple(datos.values()))
+            c.commit()
+            return _fila(c.execute("SELECT * FROM platos WHERE nombre = ?", (p.nombre,)).fetchone())
+
+    @r.delete("/platos/{id}")
+    def borrar_plato(id: int):
+        with closing(bd()) as c:
+            if not c.execute("DELETE FROM platos WHERE id = ?", (id,)).rowcount:
+                raise HTTPException(404, "Ese plato no existe")
+            c.commit()
+        return Response(status_code=204)
+
+    # --- menús -----------------------------------------------------------------------------------------------------
+    def _menu_completo(c, f) -> dict:
+        m = _fila(f)
+        platos = {p["id"]: dict(p) for p in c.execute("SELECT id, nombre, kcal, proteina, hidratos, grasa FROM platos")}
+        totales = []
+        for dia in m["dias"]:
+            suma = dict.fromkeys(MACROS, 0.0)
+            for t in dia:
+                p = platos.get(t.get("plato_id"))
+                t["plato"] = p["nombre"] if p else None
+                if p:
+                    for k in MACROS:
+                        suma[k] += p[k] * t.get("raciones", 1)
+            totales.append({k: round(v) for k, v in suma.items()})
+        m["totales_dia"] = totales
+        return m
+
+    @r.get("/menus")
+    def ver_menus(semana: str | None = None):
+        with closing(bd()) as c:
+            filas = c.execute("SELECT * FROM menus WHERE semana = ? ORDER BY id" if semana else
+                              "SELECT * FROM menus ORDER BY semana IS NULL, semana DESC, id", (semana,) if semana else ())
+            return [_menu_completo(c, f) for f in filas.fetchall()]
+
+    def _comprobar_platos(c, menu: Menu):
+        ids = {t.plato_id for dia in menu.dias for t in dia if t.plato_id is not None}
+        existen = {f[0] for f in c.execute("SELECT id FROM platos")}
+        if ids - existen:
+            raise HTTPException(400, f"Platos que no existen: {sorted(ids - existen)}")
+        if any(t.plato_id is None and not t.descripcion for dia in menu.dias for t in dia):
+            raise HTTPException(400, "Cada toma necesita un plato_id o una descripción")
+
+    @r.post("/menus", status_code=201)
+    def guardar_menu(menu: Menu):
+        with closing(bd()) as c:
+            _comprobar_platos(c, menu)
+            cur = c.execute("INSERT INTO menus (nombre, semana, dias, autor) VALUES (?, ?, ?, ?)",
+                            (menu.nombre, menu.semana, json.dumps([[t.model_dump() for t in d] for d in menu.dias],
+                                                                  ensure_ascii=False), menu.autor))
+            c.commit()
+            return _menu_completo(c, c.execute("SELECT * FROM menus WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+    @r.put("/menus/{id}")
+    def cambiar_menu(id: int, menu: Menu):
+        with closing(bd()) as c:
+            _comprobar_platos(c, menu)
+            if not c.execute("UPDATE menus SET nombre = ?, semana = ?, dias = ?, autor = ? WHERE id = ?",
+                             (menu.nombre, menu.semana, json.dumps([[t.model_dump() for t in d] for d in menu.dias],
+                                                                   ensure_ascii=False), menu.autor, id)).rowcount:
+                raise HTTPException(404, "Ese menú no existe")
+            c.commit()
+            return _menu_completo(c, c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone())
+
+    @r.delete("/menus/{id}")
+    def borrar_menu(id: int):
+        with closing(bd()) as c:
+            if not c.execute("DELETE FROM menus WHERE id = ?", (id,)).rowcount:
+                raise HTTPException(404, "Ese menú no existe")
+            c.commit()
+        return Response(status_code=204)
+
+    # --- lista de la compra ----------------------------------------------------------------------------------------
+    @r.get("/compra")
+    def ver_compra():
+        with closing(bd()) as c:
+            return [dict(f) for f in c.execute("SELECT * FROM compra ORDER BY hecho, articulo")]
+
+    @r.post("/compra", status_code=201)
+    def anadir_compra(a: Articulo):
+        with closing(bd()) as c:
+            cur = c.execute("INSERT INTO compra (articulo, cantidad, origen) VALUES (?, ?, 'a mano')",
+                            (a.articulo.strip(), a.cantidad))
+            c.commit()
+            return dict(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+    @r.patch("/compra/{id}")
+    def marcar_compra(id: int, m: Marca):
+        with closing(bd()) as c:
+            if not c.execute("UPDATE compra SET hecho = ? WHERE id = ?", (int(m.hecho), id)).rowcount:
+                raise HTTPException(404, "Ese artículo no está en la lista")
+            c.commit()
+        return {"id": id, "hecho": m.hecho}
+
+    @r.delete("/compra/{id}")
+    def borrar_compra(id: int):
+        with closing(bd()) as c:
+            c.execute("DELETE FROM compra WHERE id = ?", (id,))
+            c.commit()
+        return Response(status_code=204)
+
+    @r.post("/compra/limpiar")
+    def limpiar_compra():
+        """Quita lo ya comprado."""
+        with closing(bd()) as c:
+            n = c.execute("DELETE FROM compra WHERE hecho = 1").rowcount
+            c.commit()
+        return {"quitados": n}
+
+    @r.post("/compra/desde-menu/{id}")
+    def compra_de_menu(id: int):
+        """Añade a la lista los ingredientes de los platos del menú, agrupados: «pechuga de pollo: 150 g ×4»."""
+        with closing(bd()) as c:
+            f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
+            if not f:
+                raise HTTPException(404, "Ese menú no existe")
+            platos = {p["id"]: _fila(p) for p in c.execute("SELECT * FROM platos")}
+            menu = _fila(f)
+            juntos: dict[str, dict] = {}
+            for dia in menu["dias"]:
+                for t in dia:
+                    p = platos.get(t.get("plato_id"))
+                    for ing in (p["ingredientes"] if p else []):
+                        j = juntos.setdefault(clave(ing["nombre"]), {"nombre": ing["nombre"], "veces": {}})
+                        cant = ing.get("cantidad") or "1 ración"
+                        j["veces"][cant] = j["veces"].get(cant, 0) + t.get("raciones", 1)
+            pendientes = {clave(a["articulo"]) for a in c.execute("SELECT articulo FROM compra WHERE hecho = 0")}
+            nuevos = []
+            for k, j in juntos.items():
+                if k in pendientes:
+                    continue
+                cantidad = sumar_cantidades(j["veces"])
+                c.execute("INSERT INTO compra (articulo, cantidad, origen) VALUES (?, ?, ?)",
+                          (j["nombre"], cantidad, f"menú {menu['nombre']}"))
+                nuevos.append({"articulo": j["nombre"], "cantidad": cantidad})
+            c.commit()
+        return {"anadidos": nuevos, "ya_estaban": len(juntos) - len(nuevos)}
+
+    # --- probados --------------------------------------------------------------------------------------------------
+    @r.get("/probados")
+    def ver_probados():
+        with closing(bd()) as c:
+            return [dict(f) for f in c.execute("SELECT * FROM probados ORDER BY fecha DESC, id DESC")]
+
+    @r.post("/probados", status_code=201)
+    def apuntar_probado(p: Probado):
+        """Una propuesta (sin valoración) o lo que ha probado y qué tal. Con valoración pasa a sus gustos; si había
+        una propuesta pendiente de ese alimento, se completa en vez de duplicarla."""
+        with closing(bd()) as c:
+            pendiente = c.execute("SELECT id FROM probados WHERE valoracion IS NULL AND alimento = ? COLLATE NOCASE",
+                                  (p.alimento.strip(),)).fetchone() if p.valoracion else None
+            if pendiente:
+                c.execute("UPDATE probados SET valoracion = ?, fecha = ?, nota = COALESCE(?, nota) WHERE id = ?",
+                          (p.valoracion, p.fecha, p.nota, pendiente["id"]))
+                id_ = pendiente["id"]
+            else:
+                id_ = c.execute("INSERT INTO probados (alimento, fecha, valoracion, nota, propuesto, parecido_a) "
+                                "VALUES (?, ?, ?, ?, ?, ?)", (p.alimento.strip(), p.fecha, p.valoracion, p.nota,
+                                                              int(p.propuesto), p.parecido_a)).lastrowid
+            if p.valoracion:
+                c.execute("INSERT INTO gustos (clave, alimento, nivel, matiz) VALUES (?, ?, ?, ?) ON CONFLICT(clave) "
+                          "DO UPDATE SET nivel = excluded.nivel, matiz = COALESCE(excluded.matiz, gustos.matiz), "
+                          "actualizado = datetime('now')",
+                          (clave(p.alimento), p.alimento.strip(), DE_VALORACION[p.valoracion], p.nota))
+            c.commit()
+            return dict(c.execute("SELECT * FROM probados WHERE id = ?", (id_,)).fetchone())
+
+    return r
