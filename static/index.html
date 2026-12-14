@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salud</title>
+<style>
+  :root { --fondo:#f6f5f2; --tarjeta:#fff; --texto:#1d1d1f; --suave:#6e6e73; --linea:#e3e1dc; --acento:#2f6f4f;
+          --kcal:#2f6f4f; --prot:#3a5fa8; --hc:#c2882b; --grasa:#a34d5a; --peso:#5b4fa3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo:#141414; --tarjeta:#1f1f1f; --texto:#ececec; --suave:#9a9a9f; --linea:#333; --acento:#6fbf93;
+            --kcal:#6fbf93; --prot:#7c9fe6; --hc:#e2b05a; --grasa:#e0808d; --peso:#a99cf0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; background:var(--fondo);
+         color:var(--texto); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; margin: 0 0 10px; color: var(--suave); font-weight: 600; text-transform: uppercase;
+       letter-spacing: .04em; }
+  .sub { color: var(--suave); margin: 0 0 14px; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 14px; padding: 14px;
+             margin-bottom: 12px; }
+  .cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .cifra .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .cifra .e { font-size: 12px; color: var(--suave); }
+  .barra { height: 6px; background: var(--linea); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .barra i { display: block; height: 100%; border-radius: 3px; }
+  ul.comidas { list-style: none; padding: 0; margin: 0; }
+  ul.comidas li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0;
+                  border-top: 1px solid var(--linea); }
+  ul.comidas li:first-child { border-top: 0; }
+  .hora { color: var(--suave); font-variant-numeric: tabular-nums; margin-right: 8px; }
+  .macros { color: var(--suave); font-size: 13px; white-space: nowrap; text-align: right; }
+  .vacio { color: var(--suave); }
+  .datos { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--suave); }
+  .datos b { color: var(--texto); font-weight: 600; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--suave); font-size: 11px; }
+  .leyenda { display: flex; gap: 14px; font-size: 12px; color: var(--suave); margin-top: 6px; flex-wrap: wrap; }
+  .leyenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+                          margin-right: 5px; vertical-align: -1px; background: var(--c); }
+  nav { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  nav button { background: var(--tarjeta); color: var(--texto); border: 1px solid var(--linea); border-radius: 8px;
+               padding: 6px 12px; font: inherit; cursor: pointer; }
+  nav button:disabled { opacity: .4; cursor: default; }
+  .aviso { background: var(--tarjeta); border: 1px dashed var(--linea); border-radius: 14px; padding: 14px;
+           margin-bottom: 12px; color: var(--suave); }
+  @media (max-width: 480px) { .cifras { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Salud</h1>
+  <p class="sub" id="perfil">Cargando…</p>
+  <nav>
+    <button id="antes" aria-label="Día anterior">‹</button>
+    <strong id="fecha"></strong>
+    <button id="despues" aria-label="Día siguiente">›</button>
+  </nav>
+  <div id="aviso"></div>
+  <section class="tarjeta">
+    <h2>El día</h2>
+    <div class="cifras" id="cifras"></div>
+    <div class="datos" id="datos" style="margin-top:12px"></div>
+  </section>
+  <section class="tarjeta">
+    <h2>Comidas</h2>
+    <ul class="comidas" id="comidas"></ul>
+  </section>
+  <section class="tarjeta">
+    <h2>Calorías · 30 días</h2>
+    <div id="g-kcal"></div>
+    <div class="leyenda"><span style="--c:var(--kcal)">Comido</span><span style="--c:var(--suave)">Objetivo</span>
+      <span style="--c:color-mix(in srgb, var(--acento) 25%, transparent)">Día de entreno</span></div>
+  </section>
+  <section class="tarjeta">
+    <h2>Proteína · 30 días</h2>
+    <div id="g-prot"></div>
+    <div class="leyenda"><span style="--c:var(--prot)">Comida</span><span style="--c:var(--suave)">Objetivo</span></div>
+  </section>
+  <section class="tarjeta">
+    <h2>Peso · 90 días</h2>
+    <div id="g-peso"></div>
+    <div class="leyenda"><span style="--c:var(--peso)">Media de 7 días</span>
+      <span style="--c:var(--suave)">Pesajes</span></div>
+    <p class="datos" id="periodo" style="margin:10px 0 0"></p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const n = (x) => x == null ? "—" : Math.round(x).toLocaleString("es-ES");
+const hoyISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+let fecha = new URLSearchParams(location.search).get("fecha") || hoyISO();
+
+async function api(ruta) {
+  const r = await fetch(ruta);
+  if (!r.ok) throw new Error(`${ruta}: ${r.status}`);
+  return r.json();
+}
+function mover(dias) {
+  const d = new Date(fecha + "T12:00:00"); d.setDate(d.getDate() + dias);
+  fecha = d.toISOString().slice(0, 10); history.replaceState(null, "", `?fecha=${fecha}`); pintarDia();
+}
+$("antes").onclick = () => mover(-1);
+$("despues").onclick = () => mover(1);
+
+function cifra(nombre, valor, objetivo, color, unidad) {
+  const pct = objetivo ? Math.min(100, valor / objetivo * 100) : 0;
+  const pasado = objetivo && valor > objetivo * 1.05;
+  return `<div class="cifra"><div class="v">${n(valor)}<small style="font-size:12px;font-weight:400"> ${unidad}</small></div>
+    <div class="e">${nombre}${objetivo ? ` · de ${n(objetivo)}` : ""}</div>
+    <div class="barra"><i style="width:${pct}%;background:${pasado ? "var(--grasa)" : color}"></i></div></div>`;
+}
+
+async function pintarDia() {
+  const r = await api(`/api/resumen?fecha=${fecha}`);
+  const f = new Date(fecha + "T12:00:00");
+  $("fecha").textContent = (fecha === hoyISO() ? "Hoy, " : "") +
+    f.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+  $("despues").disabled = fecha >= hoyISO();
+  $("aviso").innerHTML = r.perfil_completo ? "" : `<div class="aviso">Falta el perfil (altura, nacimiento) o algún
+    pesaje para calcular los objetivos. Díselo a Jarvis: «empezamos con la dieta».</div>`;
+  const o = r.objetivo || {};
+  $("cifras").innerHTML = cifra("kcal", r.total.kcal, o.kcal, "var(--kcal)", "") +
+    cifra("Proteína", r.total.proteina, o.proteina, "var(--prot)", "g") +
+    cifra("Hidratos", r.total.hidratos, o.hidratos, "var(--hc)", "g") +
+    cifra("Grasa", r.total.grasa, o.grasa, "var(--grasa)", "g");
+  const d = r.dia || {};
+  const datos = [
+    [r.entreno ? "Día de entreno" : "Día de descanso", ""],
+    ["Gasto estimado", r.gasto.kcal ? `${n(r.gasto.kcal)} kcal (${r.gasto.fuente === "adaptativo" ? "real" : "fórmula"})` : null],
+    ["Peso", r.peso ? `${r.peso.toLocaleString("es-ES")} kg` : null],
+    ["Tendencia", r.peso_tendencia ? `${r.peso_tendencia.toLocaleString("es-ES")} kg` : null],
+    ["Pasos", d.pasos != null ? n(d.pasos) : null],
+    ["Sueño", d.sueno_h != null ? `${d.sueno_h.toLocaleString("es-ES")} h` : null],
+  ].filter(([, v]) => v !== null);
+  $("datos").innerHTML = datos.map(([k, v]) => v === "" ? `<b>${k}</b>` : `<span>${k}: <b>${v}</b></span>`).join("");
+  $("comidas").innerHTML = r.comidas.length ? r.comidas.map((c) => `<li><span><span class="hora">${c.cuando.slice(11, 16)}</span>${
+    c.descripcion.replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x])}</span>
+    <span class="macros">${n(c.kcal)} kcal<br>P ${n(c.proteina)} · H ${n(c.hidratos)} · G ${n(c.grasa)}</span></li>`).join("")
+    : `<li class="vacio">Nada apuntado. Cuéntale a Jarvis lo que comes, o mándale una foto.</li>`;
+}
+
+// Gráficos en SVG, sin librerías
+const W = 700, H = 180, M = { i: 36, d: 8, a: 8, b: 22 };
+function escala(min, max, a, b) { return (v) => a + (v - min) / ((max - min) || 1) * (b - a); }
+function ejes(min, max, serie, y, x) {
+  let s = "";
+  const paso = Math.max(1, Math.round(serie.length / 6));
+  for (const v of [min, (min + max) / 2, max]) s += `<line x1="${M.i}" x2="${W - M.d}" y1="${y(v)}" y2="${y(v)}"
+    stroke="var(--linea)"/><text x="${M.i - 4}" y="${y(v) + 4}" text-anchor="end">${n(v)}</text>`;
+  serie.forEach((d, i) => { if (i % paso === 0) s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${
+    d.fecha.slice(8, 10)}/${d.fecha.slice(5, 7)}</text>`; });
+  return s;
+}
+function barras(serie, campo, objetivo, color) {
+  const max = Math.max(1, ...serie.map((d) => Math.max(d[campo] || 0, d[objetivo] || 0))) * 1.1;
+  const y = escala(0, max, H - M.b, M.a), ancho = (W - M.i - M.d) / serie.length;
+  const x = (i) => M.i + ancho * (i + .5);
+  let s = ejes(0, max, serie, y, x);
+  serie.forEach((d, i) => {
+    if (d.entreno && campo === "kcal") s += `<rect x="${x(i) - ancho / 2}" y="${M.a}" width="${ancho}" height="${H - M.b - M.a}"
+      fill="var(--acento)" opacity=".08"/>`;
+    if (d[campo]) s += `<rect x="${x(i) - ancho * .35}" y="${y(d[campo])}" width="${ancho * .7}" height="${y(0) - y(d[campo])}"
+      rx="2" fill="${color}"><title>${d.fecha}: ${n(d[campo])}</title></rect>`;
+  });
+  const pts = serie.map((d, i) => d[objetivo] ? `${x(i)},${y(d[objetivo])}` : null).filter(Boolean);
+  if (pts.length) s += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--suave)" stroke-dasharray="4 3"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+function lineaPeso(serie) {
+  const vals = serie.flatMap((d) => [d.peso, d.peso_tendencia]).filter((v) => v);
+  if (!vals.length) return `<p class="vacio">Sin pesajes todavía.</p>`;
+  const min = Math.min(...vals) - .5, max = Math.max(...vals) + .5;
+  const y = escala(min, max, H - M.b, M.a), x = escala(0, serie.length - 1, M.i + 4, W - M.d - 4);
+  let s = ejes(min, max, serie, y, x);
+  serie.forEach((d, i) => { if (d.peso) s += `<circle cx="${x(i)}" cy="${y(d.peso)}" r="2.5" fill="var(--suave)"><title>${d.fecha}: ${d.peso} kg</title></circle>`; });
+  const pts = serie.map((d, i) => d.peso_tendencia ? `${x(i)},${y(d.peso_tendencia)}` : null).filter(Boolean);
+  s += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--peso)" stroke-width="2.5"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+
+async function pintarTendencias() {
+  const [t30, t90, p] = await Promise.all([api("/api/tendencia?dias=30"), api("/api/tendencia?dias=90"), api("/api/perfil")]);
+  $("g-kcal").innerHTML = barras(t30.serie, "kcal", "objetivo_kcal", "var(--kcal)");
+  $("g-prot").innerHTML = barras(t30.serie, "proteina", "objetivo_proteina", "var(--prot)");
+  $("g-peso").innerHTML = lineaPeso(t90.serie);
+  const m = t30.medias_dias_apuntados;
+  $("periodo").innerHTML = [
+    `Días apuntados (30): <b>${t30.dias_apuntados}</b>`,
+    m ? `Media: <b>${n(m.kcal)} kcal · ${n(m.proteina)} g proteína</b>` : null,
+    t30.variacion_peso != null ? `Peso en 30 días: <b>${t30.variacion_peso > 0 ? "+" : ""}${t30.variacion_peso.toLocaleString("es-ES")} kg</b>` : null,
+  ].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
+  const objetivo = { definir: "definir", volumen: "volumen", mantener: "mantener", recomposicion: "recomposición" }[p.objetivo];
+  $("perfil").textContent = [p.edad && `${p.edad} años`, p.altura_cm && `${p.altura_cm} cm`,
+    p.peso_tendencia && `${p.peso_tendencia.toLocaleString("es-ES")} kg`, p.imc && `IMC ${p.imc.valor.toLocaleString("es-ES")} (${p.imc.clase})`,
+    objetivo && `objetivo: ${objetivo}`].filter(Boolean).join(" · ") || "Sin perfil todavía";
+}
+
+pintarDia().catch((e) => { $("aviso").innerHTML = `<div class="aviso">No he podido cargar el día: ${e.message}</div>`; });
+pintarTendencias().catch((e) => console.error(e));
+</script>
+</body>
+</html>

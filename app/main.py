@@ -1,0 +1,315 @@
+"""Salud: dieta, peso y días de entreno de Eloy, con su dashboard y la API que usa Jarvis.
+
+Esta app es la dueña de esos datos (`datos/salud.db`). Jarvis apunta aquí las comidas que Eloy le cuenta y lee los
+resúmenes; los entrenos detallados vivirán en openGym, y aquí solo se marca si un día hubo entreno. Solo escucha en
+127.0.0.1 y se publica en la tailnet con `tailscale serve` (scripts/instalar.sh), como pelucos.
+"""
+import json
+import os
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from . import calculos
+
+RAIZ = Path(__file__).resolve().parent.parent
+ESTATICOS = RAIZ / "static"
+DATOS = Path(os.environ.get("SALUD_DATOS", RAIZ / "datos"))
+ZONA = ZoneInfo("Europe/Madrid")
+PERFIL_CAMPOS = {"nacimiento", "sexo", "altura_cm", "actividad", "objetivo", "ritmo_kg_semana", "dias_entreno",
+                 "proteina_g_kg", "grasa_g_kg", "notas"}
+
+app = FastAPI(title="Salud", docs_url=None, redoc_url=None, openapi_url=None)
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS perfil (id INTEGER PRIMARY KEY CHECK (id = 1), datos TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS comidas (
+    id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
+    kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT);
+CREATE INDEX IF NOT EXISTS comidas_cuando ON comidas (cuando);
+CREATE TABLE IF NOT EXISTS pesos (fecha TEXT PRIMARY KEY, kg REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS dias (fecha TEXT PRIMARY KEY, entreno INTEGER, pasos INTEGER, kcal_ejercicio REAL,
+    sueno_h REAL, nota TEXT);
+"""
+
+
+def _bd() -> sqlite3.Connection:
+    DATOS.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DATOS / "salud.db")
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode = WAL")
+    c.executescript(ESQUEMA)
+    return c
+
+
+def _hoy() -> date:
+    return datetime.now(ZONA).date()
+
+
+def _fecha(texto: str) -> date:
+    try:
+        return date.fromisoformat(texto)
+    except ValueError:
+        raise HTTPException(400, f"Fecha no válida: {texto} (AAAA-MM-DD)")
+
+
+# --- modelos -----------------------------------------------------------------------------------------------------
+class Comida(BaseModel):
+    descripcion: str = Field(min_length=1, max_length=500)
+    kcal: float = Field(ge=0, le=10000)
+    proteina: float = Field(ge=0, le=1000)
+    hidratos: float = Field(ge=0, le=2000)
+    grasa: float = Field(ge=0, le=1000)
+    cuando: datetime | None = None      # por defecto, ahora (hora de Madrid)
+    nota: str | None = Field(None, max_length=500)
+
+
+class CambioComida(BaseModel):
+    descripcion: str | None = Field(None, min_length=1, max_length=500)
+    kcal: float | None = Field(None, ge=0, le=10000)
+    proteina: float | None = Field(None, ge=0, le=1000)
+    hidratos: float | None = Field(None, ge=0, le=2000)
+    grasa: float | None = Field(None, ge=0, le=1000)
+    cuando: datetime | None = None
+    nota: str | None = Field(None, max_length=500)
+
+
+class Peso(BaseModel):
+    kg: float = Field(gt=20, lt=400)
+
+
+class Dia(BaseModel):
+    entreno: bool | None = None
+    pasos: int | None = Field(None, ge=0, le=200_000)
+    kcal_ejercicio: float | None = Field(None, ge=0, le=10000)
+    sueno_h: float | None = Field(None, ge=0, le=24)
+    nota: str | None = Field(None, max_length=500)
+
+
+def _local(cuando: datetime | None) -> str:
+    cuando = cuando or datetime.now(ZONA)
+    if cuando.tzinfo is None:
+        cuando = cuando.replace(tzinfo=ZONA)
+    return cuando.astimezone(ZONA).isoformat(timespec="minutes")
+
+
+# --- lecturas comunes --------------------------------------------------------------------------------------------
+def _perfil(c) -> dict:
+    fila = c.execute("SELECT datos FROM perfil WHERE id = 1").fetchone()
+    return json.loads(fila[0]) if fila else {}
+
+
+def _pesos(c) -> list[tuple[str, float]]:
+    return [(f, kg) for f, kg in c.execute("SELECT fecha, kg FROM pesos ORDER BY fecha")]
+
+
+def _kcal_por_dia(c) -> dict[str, float]:
+    return {f: k for f, k in c.execute("SELECT substr(cuando, 1, 10), SUM(kcal) FROM comidas GROUP BY 1")}
+
+
+def _es_entreno(perfil: dict, dia: dict | None, fecha: date) -> bool:
+    if dia and dia.get("entreno") is not None:
+        return bool(dia["entreno"])
+    return fecha.weekday() in (perfil.get("dias_entreno") or [])
+
+
+def _calculo(perfil, pesos, kcal_dia, fecha: date, dia: dict | None) -> dict:
+    peso = calculos.peso_tendencia(pesos, fecha)
+    adaptativo = calculos.gasto_adaptativo(kcal_dia, pesos, fecha)
+    gasto = adaptativo or calculos.gasto_formula(perfil, peso, fecha)
+    entreno = _es_entreno(perfil, dia, fecha)
+    return {"peso_tendencia": peso, "entreno": entreno,
+            "gasto": {"kcal": round(gasto) if gasto else None,
+                      "fuente": "adaptativo" if adaptativo else ("formula" if gasto else None)},
+            "objetivo": calculos.objetivos(perfil, peso, gasto, entreno)}
+
+
+def _comidas(c, desde: date, hasta: date) -> list[dict]:
+    filas = c.execute("SELECT * FROM comidas WHERE cuando >= ? AND cuando < ? ORDER BY cuando",
+                      (desde.isoformat(), (hasta + timedelta(days=1)).isoformat()))
+    return [dict(f) for f in filas]
+
+
+def _dia(c, fecha: date) -> dict | None:
+    fila = c.execute("SELECT * FROM dias WHERE fecha = ?", (fecha.isoformat(),)).fetchone()
+    return dict(fila) if fila else None
+
+
+def _sumar(comidas: list[dict]) -> dict:
+    return {k: round(sum(x[k] for x in comidas)) for k in ("kcal", "proteina", "hidratos", "grasa")}
+
+
+# --- páginas -----------------------------------------------------------------------------------------------------
+@app.get("/")
+def pagina():
+    return FileResponse(ESTATICOS / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/salud")
+def comprobar():
+    with closing(_bd()) as c:
+        c.execute("SELECT 1").fetchone()
+    return {"ok": True}
+
+
+# --- perfil ------------------------------------------------------------------------------------------------------
+@app.get("/api/perfil")
+def ver_perfil():
+    with closing(_bd()) as c:
+        perfil, pesos = _perfil(c), _pesos(c)
+    hoy = _hoy()
+    peso = calculos.peso_tendencia(pesos, hoy)
+    return {**perfil, "edad": calculos.edad(perfil.get("nacimiento"), hoy), "peso_tendencia": peso,
+            "imc": calculos.imc(peso, perfil.get("altura_cm"))}
+
+
+@app.patch("/api/perfil")
+def cambiar_perfil(cambios: dict):
+    raros = set(cambios) - PERFIL_CAMPOS
+    if raros:
+        raise HTTPException(400, f"Campos que no existen: {', '.join(sorted(raros))}")
+    if cambios.get("nacimiento"):
+        _fecha(cambios["nacimiento"])
+    if "dias_entreno" in cambios and not all(isinstance(d, int) and 0 <= d <= 6
+                                             for d in cambios["dias_entreno"] or []):
+        raise HTTPException(400, "dias_entreno: lista de 0 (lunes) a 6 (domingo)")
+    if cambios.get("actividad") and cambios["actividad"] not in calculos.FACTORES:
+        raise HTTPException(400, f"actividad: {', '.join(calculos.FACTORES)}")
+    if cambios.get("objetivo") and cambios["objetivo"] not in calculos.RITMOS:
+        raise HTTPException(400, f"objetivo: {', '.join(calculos.RITMOS)}")
+    with closing(_bd()) as c:
+        perfil = {k: v for k, v in {**_perfil(c), **cambios}.items() if v is not None}
+        c.execute("INSERT INTO perfil (id, datos) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET datos = excluded.datos",
+                  (json.dumps(perfil, ensure_ascii=False),))
+        c.commit()
+    return ver_perfil()
+
+
+# --- comidas -----------------------------------------------------------------------------------------------------
+@app.post("/api/comidas", status_code=201)
+def apuntar_comida(comida: Comida):
+    with closing(_bd()) as c:
+        cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (_local(comida.cuando), comida.descripcion.strip(), comida.kcal, comida.proteina,
+                         comida.hidratos, comida.grasa, comida.nota))
+        c.commit()
+        return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+@app.get("/api/comidas")
+def listar_comidas(desde: str | None = None, hasta: str | None = None):
+    hasta_f = _fecha(hasta) if hasta else _hoy()
+    desde_f = _fecha(desde) if desde else hasta_f
+    with closing(_bd()) as c:
+        return _comidas(c, desde_f, hasta_f)
+
+
+@app.patch("/api/comidas/{id}")
+def cambiar_comida(id: int, cambio: CambioComida):
+    datos = cambio.model_dump(exclude_unset=True)
+    if "cuando" in datos:
+        datos["cuando"] = _local(datos["cuando"])
+    with closing(_bd()) as c:
+        if not c.execute("SELECT 1 FROM comidas WHERE id = ?", (id,)).fetchone():
+            raise HTTPException(404, "Esa comida no existe")
+        if datos:
+            c.execute(f"UPDATE comidas SET {', '.join(f'{k} = ?' for k in datos)} WHERE id = ?",
+                      (*datos.values(), id))
+            c.commit()
+        return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (id,)).fetchone())
+
+
+@app.delete("/api/comidas/{id}")
+def borrar_comida(id: int):
+    with closing(_bd()) as c:
+        if not c.execute("DELETE FROM comidas WHERE id = ?", (id,)).rowcount:
+            raise HTTPException(404, "Esa comida no existe")
+        c.commit()
+    return Response(status_code=204)
+
+
+# --- peso y días -------------------------------------------------------------------------------------------------
+@app.put("/api/pesos/{fecha}")
+def apuntar_peso(fecha: str, peso: Peso):
+    f = _fecha(fecha).isoformat()
+    with closing(_bd()) as c:
+        c.execute("INSERT INTO pesos (fecha, kg) VALUES (?, ?) ON CONFLICT(fecha) DO UPDATE SET kg = excluded.kg",
+                  (f, peso.kg))
+        c.commit()
+    return {"fecha": f, "kg": peso.kg}
+
+
+@app.delete("/api/pesos/{fecha}")
+def borrar_peso(fecha: str):
+    with closing(_bd()) as c:
+        c.execute("DELETE FROM pesos WHERE fecha = ?", (_fecha(fecha).isoformat(),))
+        c.commit()
+    return Response(status_code=204)
+
+
+@app.patch("/api/dias/{fecha}")
+def cambiar_dia(fecha: str, dia: Dia):
+    """Lo que se sabe de un día aparte de las comidas: si hubo entreno, pasos, kcal de ejercicio, sueño."""
+    f = _fecha(fecha).isoformat()
+    datos = dia.model_dump(exclude_unset=True)
+    with closing(_bd()) as c:
+        c.execute("INSERT OR IGNORE INTO dias (fecha) VALUES (?)", (f,))
+        if datos:
+            c.execute(f"UPDATE dias SET {', '.join(f'{k} = ?' for k in datos)} WHERE fecha = ?", (*datos.values(), f))
+        c.commit()
+        return _dia(c, date.fromisoformat(f))
+
+
+# --- resúmenes ---------------------------------------------------------------------------------------------------
+@app.get("/api/resumen")
+def resumen(fecha: str | None = None):
+    """Un día: lo comido frente al objetivo, lo que falta, las comidas y el resto de datos del día."""
+    f = _fecha(fecha) if fecha else _hoy()
+    with closing(_bd()) as c:
+        perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+        comidas, dia = _comidas(c, f, f), _dia(c, f)
+        peso_dia = c.execute("SELECT kg FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
+    total = _sumar(comidas)
+    calc = _calculo(perfil, pesos, kcal_dia, f, dia)
+    falta = ({k: calc["objetivo"][k] - total[k] for k in total} if calc["objetivo"] else None)
+    return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
+            "comidas": comidas, "dia": dia, "peso": peso_dia[0] if peso_dia else None, **calc}
+
+
+@app.get("/api/tendencia")
+def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
+    """Día a día: comido, objetivo, peso y su media; más las medias del periodo."""
+    fin = _fecha(hasta) if hasta else _hoy()
+    ini = fin - timedelta(days=dias - 1)
+    with closing(_bd()) as c:
+        perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+        comidas = _comidas(c, ini, fin)
+        info = {r["fecha"]: dict(r) for r in c.execute("SELECT * FROM dias WHERE fecha BETWEEN ? AND ?",
+                                                       (ini.isoformat(), fin.isoformat()))}
+    peso_de = dict(pesos)
+    serie = []
+    for n in range(dias):
+        f = ini + timedelta(days=n)
+        clave = f.isoformat()
+        del_dia = [x for x in comidas if x["cuando"].startswith(clave)]
+        calc = _calculo(perfil, pesos, kcal_dia, f, info.get(clave))
+        serie.append({"fecha": clave, "comidas": len(del_dia), **_sumar(del_dia), "peso": peso_de.get(clave),
+                      "peso_tendencia": calc["peso_tendencia"], "entreno": calc["entreno"],
+                      "objetivo_kcal": calc["objetivo"]["kcal"] if calc["objetivo"] else None,
+                      "objetivo_proteina": calc["objetivo"]["proteina"] if calc["objetivo"] else None,
+                      **{k: (info.get(clave) or {}).get(k) for k in ("pasos", "kcal_ejercicio", "sueno_h")}})
+    apuntados = [d for d in serie if d["comidas"]]
+    medias = ({k: round(sum(d[k] for d in apuntados) / len(apuntados)) for k in ("kcal", "proteina", "hidratos",
+                                                                              "grasa")} if apuntados else None)
+    con_peso = [d["peso_tendencia"] for d in serie if d["peso_tendencia"]]
+    return {"desde": ini.isoformat(), "hasta": fin.isoformat(), "dias_apuntados": len(apuntados),
+            "medias_dias_apuntados": medias,
+            "variacion_peso": round(con_peso[-1] - con_peso[0], 2) if len(con_peso) > 1 else None,
+            "gasto": _calculo(perfil, pesos, kcal_dia, fin, None)["gasto"], "serie": serie}
