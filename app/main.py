@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina
+from . import calculos, cocina, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -44,7 +44,7 @@ def _bd() -> sqlite3.Connection:
     c = sqlite3.connect(DATOS / "salud.db")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
-    c.executescript(ESQUEMA + cocina.ESQUEMA)
+    c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
     return c
 
 
@@ -286,6 +286,8 @@ def cambiar_dia(fecha: str, dia: Dia):
 
 
 app.include_router(cocina.crear_router(lambda: _bd()))
+app.include_router(suplementos.crear_router(lambda: _bd(), _fecha,
+                                            lambda c, d: _es_entreno(_perfil(c), _dia(c, d), d)))
 
 
 # --- resúmenes ---------------------------------------------------------------------------------------------------
@@ -297,12 +299,13 @@ def resumen(fecha: str | None = None):
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
         comidas, dia = _comidas(c, f, f), _dia(c, f)
         peso_dia = c.execute("SELECT kg, grasa_pct FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
+        supl = suplementos.del_dia(c, f, _es_entreno(perfil, dia, f))
     total = _sumar(comidas)
     calc = _calculo(perfil, pesos, kcal_dia, f, dia)
     falta = ({k: calc["objetivo"][k] - total[k] for k in total} if calc["objetivo"] else None)
     return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
             "comidas": comidas, "dia": dia, "peso": peso_dia["kg"] if peso_dia else None,
-            "grasa_pct": peso_dia["grasa_pct"] if peso_dia else None, **calc}
+            "grasa_pct": peso_dia["grasa_pct"] if peso_dia else None, "suplementos": supl, **calc}
 
 
 @app.get("/api/tendencia")
@@ -338,3 +341,17 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
             "medias_dias_apuntados": medias,
             "variacion_peso": round(con_peso[-1] - con_peso[0], 2) if len(con_peso) > 1 else None,
             "gasto": _calculo(perfil, pesos, kcal_dia, fin, None)["gasto"], "serie": serie}
+
+
+# Al final: no tiene que tapar /salud ni ninguna otra ruta de un solo tramo
+ESTATICOS_PUBLICOS = {"manifest.webmanifest": "application/manifest+json", "icono.svg": "image/svg+xml",
+                      "icono-180.png": "image/png", "icono-512.png": "image/png"}
+
+
+@app.get("/{nombre}", include_in_schema=False)
+def estatico(nombre: str):
+    """El manifest y los iconos, para añadirla a la pantalla de inicio del iPhone como una app."""
+    if nombre not in ESTATICOS_PUBLICOS:
+        raise HTTPException(404, "No existe")
+    return FileResponse(ESTATICOS / nombre, media_type=ESTATICOS_PUBLICOS[nombre],
+                        headers={"Cache-Control": "public, max-age=86400"})

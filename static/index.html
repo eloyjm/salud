@@ -2,323 +2,486 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Salud">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icono-180.png">
 <title>Salud</title>
 <style>
-  :root { --fondo:#f6f5f2; --tarjeta:#fff; --texto:#1d1d1f; --suave:#6e6e73; --linea:#e3e1dc; --acento:#2f6f4f;
-          --kcal:#2f6f4f; --prot:#3a5fa8; --hc:#c2882b; --grasa:#a34d5a; --peso:#5b4fa3; }
-  @media (prefers-color-scheme: dark) {
-    :root { --fondo:#141414; --tarjeta:#1f1f1f; --texto:#ececec; --suave:#9a9a9f; --linea:#333; --acento:#6fbf93;
-            --kcal:#6fbf93; --prot:#7c9fe6; --hc:#e2b05a; --grasa:#e0808d; --peso:#a99cf0; }
+  :root {
+    --fondo:#f4f3ef; --tarjeta:#fff; --texto:#17171a; --suave:#6d6d73; --tenue:#a3a3a8; --linea:#e6e4de;
+    --acento:#2f7a55; --acento-suave:#e3f1e9;
+    --kcal:#2f7a55; --prot:#3b63b5; --hc:#d0912c; --grasa:#b4505f; --peso:#6553b8; --supl:#2a8a8a;
+    --sombra: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.05);
   }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; background:var(--fondo);
-         color:var(--texto); }
-  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 40px; }
-  h1 { font-size: 22px; margin: 4px 0 2px; }
-  h2 { font-size: 15px; margin: 0 0 10px; color: var(--suave); font-weight: 600; text-transform: uppercase;
-       letter-spacing: .04em; }
-  .sub { color: var(--suave); margin: 0 0 14px; }
-  .tarjeta { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 14px; padding: 14px;
-             margin-bottom: 12px; }
-  .cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-  .cifra .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .cifra .e { font-size: 12px; color: var(--suave); }
-  .barra { height: 6px; background: var(--linea); border-radius: 3px; margin-top: 6px; overflow: hidden; }
-  .barra i { display: block; height: 100%; border-radius: 3px; }
-  ul.comidas { list-style: none; padding: 0; margin: 0; }
-  ul.comidas li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0;
-                  border-top: 1px solid var(--linea); }
-  ul.comidas li:first-child { border-top: 0; }
-  .hora { color: var(--suave); font-variant-numeric: tabular-nums; margin-right: 8px; }
-  .macros { color: var(--suave); font-size: 13px; white-space: nowrap; text-align: right; }
-  .vacio { color: var(--suave); }
-  .datos { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--suave); }
-  .datos b { color: var(--texto); font-weight: 600; }
-  svg { width: 100%; height: auto; display: block; }
-  svg text { fill: var(--suave); font-size: 11px; }
-  .leyenda { display: flex; gap: 14px; font-size: 12px; color: var(--suave); margin-top: 6px; flex-wrap: wrap; }
-  .leyenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
-                          margin-right: 5px; vertical-align: -1px; background: var(--c); }
-  nav { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-  nav button { background: var(--tarjeta); color: var(--texto); border: 1px solid var(--linea); border-radius: 8px;
-               padding: 6px 12px; font: inherit; cursor: pointer; }
-  nav button:disabled { opacity: .4; cursor: default; }
-  .aviso { background: var(--tarjeta); border: 1px dashed var(--linea); border-radius: 14px; padding: 14px;
-           margin-bottom: 12px; color: var(--suave); }
-  .pestanas { display: flex; gap: 6px; margin: 0 0 14px; position: sticky; top: 0; background: var(--fondo);
-               padding: 8px 0; z-index: 1; }
-  .pestanas a { flex: 1; text-align: center; padding: 8px 0; border-radius: 10px; color: var(--suave);
-                text-decoration: none; font-weight: 600; border: 1px solid var(--linea); background: var(--tarjeta); }
-  .pestanas a.activa { color: var(--fondo); background: var(--texto); border-color: var(--texto); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-  .chip { border-radius: 999px; padding: 3px 10px; font-size: 13px; border: 1px solid var(--linea); }
-  .chip small { color: var(--suave); }
-  .chip.no { background: color-mix(in srgb, var(--grasa) 14%, transparent); }
-  .chip.a_veces { background: color-mix(in srgb, var(--hc) 14%, transparent); }
-  .chip.me_gusta { background: color-mix(in srgb, var(--kcal) 14%, transparent); }
-  h3 { font-size: 13px; margin: 10px 0 6px; color: var(--suave); font-weight: 600; }
-  table.menu { width: 100%; border-collapse: collapse; font-size: 13px; }
-  table.menu td { border-top: 1px solid var(--linea); padding: 6px 4px; vertical-align: top; }
-  table.menu td:first-child { color: var(--suave); width: 64px; }
-  ul.compra { list-style: none; margin: 0; padding: 0; }
-  ul.compra li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--linea); }
-  ul.compra li:first-child { border-top: 0; }
-  ul.compra li.hecho span { text-decoration: line-through; color: var(--suave); }
-  ul.compra input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--acento); }
-  ul.compra small { color: var(--suave); margin-left: auto; text-align: right; }
-  form.anadir { display: flex; gap: 6px; margin-top: 10px; }
-  form.anadir input { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 8px;
-                      border: 1px solid var(--linea); background: var(--fondo); color: var(--texto); }
-  .boton { background: var(--tarjeta); color: var(--texto); border: 1px solid var(--linea); border-radius: 8px;
-           padding: 7px 12px; font: inherit; cursor: pointer; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo:#101010; --tarjeta:#1c1c1e; --texto:#f2f2f4; --suave:#a0a0a7; --tenue:#6a6a70; --linea:#2c2c2e;
+            --acento:#5cc58f; --acento-suave:#1d3328; --kcal:#5cc58f; --prot:#7ea1f0; --hc:#f0b65a; --grasa:#ea8492;
+            --peso:#ab9df5; --supl:#5cc9c9; --sombra: none; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--fondo); color: var(--texto);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 14px) 16px
+         calc(env(safe-area-inset-bottom) + 96px); }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 6px 2px 14px; }
+  header h1 { font-size: 30px; line-height: 1.1; margin: 0; letter-spacing: -.02em; }
+  header p { margin: 2px 0 0; color: var(--suave); font-size: 14px; }
+  .tarjeta { background: var(--tarjeta); border-radius: 18px; padding: 16px; margin-bottom: 12px;
+             box-shadow: var(--sombra); border: 1px solid var(--linea); }
+  .tarjeta h2 { font-size: 13px; margin: 0 0 12px; color: var(--suave); font-weight: 650; letter-spacing: .02em;
+                display: flex; justify-content: space-between; align-items: center; }
+  .tarjeta h2 small { font-weight: 500; color: var(--tenue); }
+  .vacio { color: var(--suave); font-size: 14px; margin: 0; }
+  .fila { display: flex; align-items: center; gap: 12px; }
+  .entre { justify-content: space-between; }
+  .num { font-variant-numeric: tabular-nums; }
   [hidden] { display: none !important; }
-  @media (max-width: 480px) { .cifras { grid-template-columns: repeat(2, 1fr); } }
+
+  /* fecha */
+  .fecha { display: flex; align-items: center; gap: 6px; }
+  .fecha button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--linea);
+                  background: var(--tarjeta); color: var(--texto); font-size: 18px; line-height: 1; cursor: pointer; }
+  .fecha button:disabled { opacity: .35; }
+
+  /* anillo */
+  .resumen { display: grid; grid-template-columns: 132px 1fr; gap: 18px; align-items: center; }
+  .anillo { position: relative; width: 132px; height: 132px; }
+  .anillo svg { transform: rotate(-90deg); }
+  .anillo .centro { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .anillo .centro b { font-size: 26px; line-height: 1; letter-spacing: -.02em; }
+  .anillo .centro span { font-size: 12px; color: var(--suave); }
+  .macro { margin-bottom: 10px; }
+  .macro:last-child { margin-bottom: 0; }
+  .macro .fila { font-size: 13px; }
+  .macro b { font-weight: 650; }
+  .barra { height: 7px; background: var(--linea); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .barra i { display: block; height: 100%; border-radius: 4px; transition: width .4s; }
+  .pildoras { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .pildora { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--fondo);
+             border: 1px solid var(--linea); color: var(--suave); }
+  .pildora b { color: var(--texto); font-weight: 600; }
+  .pildora.verde { background: var(--acento-suave); color: var(--acento); border-color: transparent; }
+
+  /* listas */
+  ul.lista { list-style: none; margin: 0; padding: 0; }
+  ul.lista li { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--linea); align-items: center; }
+  ul.lista li:first-child { border-top: 0; padding-top: 2px; }
+  ul.lista .tit { flex: 1; min-width: 0; }
+  ul.lista .sub { display: block; color: var(--suave); font-size: 12.5px; }
+  ul.lista .der { text-align: right; font-size: 13px; color: var(--suave); white-space: nowrap; }
+  ul.lista .der b { color: var(--texto); font-weight: 600; }
+  .momento { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tenue);
+             margin: 12px 0 2px; }
+  .momento:first-child { margin-top: 0; }
+  .icono { width: 34px; height: 34px; border-radius: 10px; display: grid; place-content: center; flex: none;
+           background: var(--fondo); font-size: 17px; }
+
+  /* casillas */
+  .check { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--linea); flex: none; display: grid;
+           place-content: center; background: none; cursor: pointer; color: transparent; transition: all .15s; padding: 0; }
+  .check.si { background: var(--supl); border-color: var(--supl); color: #fff; }
+  .check svg { width: 15px; height: 15px; }
+
+  /* semana */
+  .semana { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; }
+  .semana div { border-radius: 12px; padding: 8px 0 6px; background: var(--fondo); font-size: 12px; color: var(--suave); }
+  .semana div b { display: block; font-size: 16px; color: var(--texto); }
+  .semana div.entreno { background: var(--acento-suave); color: var(--acento); }
+  .semana div.hoy { outline: 2px solid var(--texto); }
+  .semana i { display: block; height: 6px; width: 6px; border-radius: 50%; margin: 4px auto 0; background: var(--acento); }
+  .comparar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .comparar div { background: var(--fondo); border-radius: 12px; padding: 10px 12px; }
+  .comparar b { display: block; font-size: 22px; letter-spacing: -.02em; }
+  .comparar span { font-size: 12px; color: var(--suave); }
+
+  /* segmentos */
+  .segmentos { display: flex; gap: 4px; background: var(--linea); padding: 3px; border-radius: 11px;
+               margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; }
+  .segmentos::-webkit-scrollbar { display: none; }
+  .segmentos button { flex: 1; border: 0; background: none; padding: 7px 10px; border-radius: 9px; font: inherit;
+                      font-size: 13px; font-weight: 600; color: var(--suave); cursor: pointer; white-space: nowrap; }
+  .segmentos button.activo { background: var(--tarjeta); color: var(--texto); box-shadow: var(--sombra); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .chip { border-radius: 999px; padding: 5px 11px; font-size: 13px; }
+  .chip small { opacity: .7; }
+  .chip.no { background: color-mix(in srgb, var(--grasa) 16%, transparent); }
+  .chip.a_veces { background: color-mix(in srgb, var(--hc) 18%, transparent); }
+  .chip.me_gusta { background: color-mix(in srgb, var(--kcal) 16%, transparent); }
+  h3 { font-size: 12px; margin: 12px 0 8px; color: var(--suave); font-weight: 650; }
+  h3:first-child { margin-top: 0; }
+  table.menu { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.menu td { border-top: 1px solid var(--linea); padding: 8px 4px; vertical-align: top; }
+  table.menu tr:first-child td { border-top: 0; }
+  table.menu td:first-child { color: var(--suave); width: 58px; }
+  table.menu small { color: var(--tenue); }
+
+  /* compra */
+  form.anadir { display: flex; gap: 8px; margin-top: 12px; }
+  form.anadir input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border-radius: 12px;
+                      border: 1px solid var(--linea); background: var(--fondo); color: var(--texto); }
+  .boton { background: var(--texto); color: var(--fondo); border: 0; border-radius: 12px; padding: 10px 16px;
+           font: inherit; font-weight: 600; cursor: pointer; }
+  .boton.suave { background: var(--fondo); color: var(--texto); border: 1px solid var(--linea); }
+  ul.lista li.hecho .tit { text-decoration: line-through; color: var(--tenue); }
+  ul.lista li.hecho .check { background: var(--acento); border-color: var(--acento); color: #fff; }
+
+  /* gráficos */
+  svg.grafico { width: 100%; height: auto; display: block; }
+  svg.grafico text { fill: var(--tenue); font-size: 11px; }
+  .leyenda { display: flex; gap: 14px; font-size: 12px; color: var(--suave); margin-top: 8px; flex-wrap: wrap; }
+  .leyenda span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px;
+                          margin-right: 5px; background: var(--c); }
+  .aviso { border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; background: var(--acento-suave);
+           color: var(--texto); font-size: 14px; }
+  .aviso b { color: var(--acento); }
+
+  /* barra de navegación */
+  nav.abajo { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center;
+              background: color-mix(in srgb, var(--tarjeta) 82%, transparent); backdrop-filter: blur(18px);
+              -webkit-backdrop-filter: blur(18px); border-top: 1px solid var(--linea);
+              padding: 6px 6px calc(env(safe-area-inset-bottom) + 6px); }
+  nav.abajo div { display: flex; width: 100%; max-width: 640px; }
+  nav.abajo a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0;
+                color: var(--tenue); text-decoration: none; font-size: 10.5px; font-weight: 600; }
+  nav.abajo a svg { width: 25px; height: 25px; }
+  nav.abajo a.activa { color: var(--acento); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Salud</h1>
-  <p class="sub" id="perfil">Cargando…</p>
-  <div class="pestanas"><a href="#dia" data-p="dia">Día</a><a href="#cocina" data-p="cocina">Cocina</a>
-    <a href="#compra" data-p="compra">Compra</a></div>
-  <div id="p-dia">
-  <nav>
-    <button id="antes" aria-label="Día anterior">‹</button>
-    <strong id="fecha"></strong>
-    <button id="despues" aria-label="Día siguiente">›</button>
-  </nav>
-  <div id="aviso"></div>
-  <section class="tarjeta">
-    <h2>El día</h2>
-    <div class="cifras" id="cifras"></div>
-    <div class="datos" id="datos" style="margin-top:12px"></div>
+  <header>
+    <div><h1 id="titulo">Hoy</h1><p id="subtitulo"></p></div>
+    <div class="fecha" id="selector-fecha">
+      <button id="antes" aria-label="Día anterior">‹</button>
+      <button id="despues" aria-label="Día siguiente">›</button>
+    </div>
+  </header>
+
+  <section id="p-hoy">
+    <div id="aviso-perfil"></div>
+    <div class="tarjeta">
+      <div class="resumen">
+        <div class="anillo" id="anillo"></div>
+        <div id="macros"></div>
+      </div>
+      <div class="pildoras" id="pildoras"></div>
+    </div>
+    <div class="tarjeta" id="t-supl"><h2>Suplementos <small id="supl-cuenta"></small></h2><ul class="lista" id="supl"></ul></div>
+    <div class="tarjeta"><h2>Comidas <small id="comidas-cuenta"></small></h2><div id="comidas"></div></div>
   </section>
-  <section class="tarjeta">
-    <h2>Comidas</h2>
-    <ul class="comidas" id="comidas"></ul>
+
+  <section id="p-entreno" hidden>
+    <div class="tarjeta"><h2>Esta semana</h2><div class="semana" id="semana"></div></div>
+    <div class="tarjeta"><h2>¿Comes distinto si entrenas? <small>30 días</small></h2>
+      <div class="comparar" id="comparar"></div></div>
+    <div class="tarjeta"><h2>Sesiones <small>openGym</small></h2>
+      <p class="vacio">Todavía sin conectar. En cuanto openGym esté en el servidor y emparejes el reloj, aquí verás
+        cada sesión, el volumen por músculo, los récords y cómo encajan con lo que comes.</p></div>
   </section>
-  <section class="tarjeta">
-    <h2>Calorías · 30 días</h2>
-    <div id="g-kcal"></div>
-    <div class="leyenda"><span style="--c:var(--kcal)">Comido</span><span style="--c:var(--suave)">Objetivo</span>
-      <span style="--c:color-mix(in srgb, var(--acento) 25%, transparent)">Día de entreno</span></div>
+
+  <section id="p-cocina" hidden>
+    <div class="segmentos" id="seg-cocina">
+      <button data-s="menu" class="activo">Menú</button><button data-s="platos">Platos</button>
+      <button data-s="despensa">Despensa</button><button data-s="gustos">Gustos</button>
+      <button data-s="probados">Probados</button><button data-s="suplementos">Suplementos</button>
+    </div>
+    <div class="tarjeta" id="cocina"></div>
   </section>
-  <section class="tarjeta">
-    <h2>Proteína · 30 días</h2>
-    <div id="g-prot"></div>
-    <div class="leyenda"><span style="--c:var(--prot)">Comida</span><span style="--c:var(--suave)">Objetivo</span></div>
+
+  <section id="p-compra" hidden>
+    <div class="tarjeta"><ul class="lista" id="compra"></ul>
+      <form class="anadir" id="anadir"><input id="articulo" placeholder="Leche, 2 bricks" autocomplete="off"
+        enterkeyhint="done"><button class="boton">Añadir</button></form>
+      <p style="margin:12px 0 0"><button class="boton suave" id="limpiar">Quitar lo comprado</button></p></div>
   </section>
-  <section class="tarjeta">
-    <h2>Peso · 90 días</h2>
-    <div id="g-peso"></div>
-    <div class="leyenda"><span style="--c:var(--peso)">Media de 7 días</span>
-      <span style="--c:var(--suave)">Pesajes</span></div>
-    <p class="datos" id="periodo" style="margin:10px 0 0"></p>
+
+  <section id="p-progreso" hidden>
+    <div class="tarjeta"><h2>Tú</h2><div class="pildoras" id="perfil" style="margin-top:0"></div></div>
+    <div class="tarjeta"><h2>Peso <small>90 días</small></h2><div id="g-peso"></div>
+      <div class="leyenda"><span style="--c:var(--peso)">Media de 7 días</span><span style="--c:var(--tenue)">Pesajes</span>
+        <span style="--c:var(--grasa)">% grasa</span></div></div>
+    <div class="tarjeta"><h2>Calorías <small>30 días</small></h2><div id="g-kcal"></div>
+      <div class="leyenda"><span style="--c:var(--kcal)">Comido</span><span style="--c:var(--suave)">Objetivo</span>
+        <span style="--c:var(--acento-suave)">Día de entreno</span></div></div>
+    <div class="tarjeta"><h2>Proteína <small>30 días</small></h2><div id="g-prot"></div></div>
+    <div class="tarjeta"><h2>Constancia con los suplementos <small>30 días</small></h2><ul class="lista" id="constancia"></ul></div>
+    <div class="tarjeta"><h2>El mes</h2><div class="pildoras" id="periodo" style="margin-top:0"></div></div>
   </section>
-  </div>
-  <div id="p-cocina" hidden>
-    <section class="tarjeta"><h2>Menú de la semana</h2><div id="menu"></div></section>
-    <section class="tarjeta"><h2>Gustos</h2><div id="gustos"></div></section>
-    <section class="tarjeta"><h2>Platos</h2><ul class="comidas" id="platos"></ul></section>
-    <section class="tarjeta"><h2>Despensa</h2><ul class="comidas" id="despensa"></ul></section>
-    <section class="tarjeta"><h2>Probados</h2><ul class="comidas" id="probados"></ul></section>
-  </div>
-  <div id="p-compra" hidden>
-    <section class="tarjeta"><h2>Lista de la compra</h2><ul class="compra" id="compra"></ul>
-      <form class="anadir" id="anadir"><input id="articulo" placeholder="Añadir… (p. ej. leche, 2 bricks)"
-        autocomplete="off"><button class="boton">Añadir</button></form>
-      <p style="margin:12px 0 0"><button class="boton" id="limpiar">Quitar lo comprado</button></p></section>
-  </div>
 </main>
+
+<nav class="abajo"><div>
+  <a href="#hoy" data-p="hoy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Hoy</a>
+  <a href="#entreno" data-p="entreno"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 8v8M18 8v8M3 10v4M21 10v4M6 12h12"/></svg>Entreno</a>
+  <a href="#cocina" data-p="cocina"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 3c-1 2 1 3 0 5M14 3c-1 2 1 3 0 5"/></svg>Cocina</a>
+  <a href="#compra" data-p="compra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.4 11h10.2L20 8H6.2"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></svg>Compra</a>
+  <a href="#progreso" data-p="progreso"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-4 3 3 5-6"/></svg>Progreso</a>
+</div></nav>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const n = (x) => x == null ? "—" : Math.round(x).toLocaleString("es-ES");
-const hoyISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
-let fecha = new URLSearchParams(location.search).get("fecha") || hoyISO();
-
-async function api(ruta) {
-  const r = await fetch(ruta);
-  if (!r.ok) throw new Error(`${ruta}: ${r.status}`);
-  return r.json();
-}
-function mover(dias) {
-  const d = new Date(fecha + "T12:00:00"); d.setDate(d.getDate() + dias);
-  fecha = d.toISOString().slice(0, 10); history.replaceState(null, "", `?fecha=${fecha}`); pintarDia();
-}
-$("antes").onclick = () => mover(-1);
-$("despues").onclick = () => mover(1);
-
-function cifra(nombre, valor, objetivo, color, unidad) {
-  const pct = objetivo ? Math.min(100, valor / objetivo * 100) : 0;
-  const pasado = objetivo && valor > objetivo * 1.05;
-  return `<div class="cifra"><div class="v">${n(valor)}<small style="font-size:12px;font-weight:400"> ${unidad}</small></div>
-    <div class="e">${nombre}${objetivo ? ` · de ${n(objetivo)}` : ""}</div>
-    <div class="barra"><i style="width:${pct}%;background:${pasado ? "var(--grasa)" : color}"></i></div></div>`;
-}
-
-async function pintarDia() {
-  const r = await api(`/api/resumen?fecha=${fecha}`);
-  const f = new Date(fecha + "T12:00:00");
-  $("fecha").textContent = (fecha === hoyISO() ? "Hoy, " : "") +
-    f.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
-  $("despues").disabled = fecha >= hoyISO();
-  $("aviso").innerHTML = r.perfil_completo ? "" : `<div class="aviso">Falta el perfil (altura, nacimiento) o algún
-    pesaje para calcular los objetivos. Díselo a Jarvis: «empezamos con la dieta».</div>`;
-  const o = r.objetivo || {};
-  $("cifras").innerHTML = cifra("kcal", r.total.kcal, o.kcal, "var(--kcal)", "") +
-    cifra("Proteína", r.total.proteina, o.proteina, "var(--prot)", "g") +
-    cifra("Hidratos", r.total.hidratos, o.hidratos, "var(--hc)", "g") +
-    cifra("Grasa", r.total.grasa, o.grasa, "var(--grasa)", "g");
-  const d = r.dia || {};
-  const datos = [
-    [r.entreno ? "Día de entreno" : "Día de descanso", ""],
-    ["Gasto estimado", r.gasto.kcal ? `${n(r.gasto.kcal)} kcal (${r.gasto.fuente === "adaptativo" ? "real" : "fórmula"})` : null],
-    ["Peso", r.peso ? `${r.peso.toLocaleString("es-ES")} kg` : null],
-    ["Grasa corporal", r.grasa_pct ? `${r.grasa_pct.toLocaleString("es-ES")} %` : null],
-    ["Tendencia", r.peso_tendencia ? `${r.peso_tendencia.toLocaleString("es-ES")} kg` : null],
-    ["Pasos", d.pasos != null ? n(d.pasos) : null],
-    ["Sueño", d.sueno_h != null ? `${d.sueno_h.toLocaleString("es-ES")} h` : null],
-  ].filter(([, v]) => v !== null);
-  $("datos").innerHTML = datos.map(([k, v]) => v === "" ? `<b>${k}</b>` : `<span>${k}: <b>${v}</b></span>`).join("");
-  $("comidas").innerHTML = r.comidas.length ? r.comidas.map((c) => `<li><span><span class="hora">${c.cuando.slice(11, 16)}</span>${
-    c.descripcion.replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x])}</span>
-    <span class="macros">${n(c.kcal)} kcal<br>P ${n(c.proteina)} · H ${n(c.hidratos)} · G ${n(c.grasa)}</span></li>`).join("")
-    : `<li class="vacio">Nada apuntado. Cuéntale a Jarvis lo que comes, o mándale una foto.</li>`;
-}
-
-// Gráficos en SVG, sin librerías
-const W = 700, H = 180, M = { i: 36, d: 8, a: 8, b: 22 };
-function escala(min, max, a, b) { return (v) => a + (v - min) / ((max - min) || 1) * (b - a); }
-function ejes(min, max, serie, y, x) {
-  let s = "";
-  const paso = Math.max(1, Math.round(serie.length / 6));
-  for (const v of [min, (min + max) / 2, max]) s += `<line x1="${M.i}" x2="${W - M.d}" y1="${y(v)}" y2="${y(v)}"
-    stroke="var(--linea)"/><text x="${M.i - 4}" y="${y(v) + 4}" text-anchor="end">${n(v)}</text>`;
-  serie.forEach((d, i) => { if (i % paso === 0) s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${
-    d.fecha.slice(8, 10)}/${d.fecha.slice(5, 7)}</text>`; });
-  return s;
-}
-function barras(serie, campo, objetivo, color) {
-  const max = Math.max(1, ...serie.map((d) => Math.max(d[campo] || 0, d[objetivo] || 0))) * 1.1;
-  const y = escala(0, max, H - M.b, M.a), ancho = (W - M.i - M.d) / serie.length;
-  const x = (i) => M.i + ancho * (i + .5);
-  let s = ejes(0, max, serie, y, x);
-  serie.forEach((d, i) => {
-    if (d.entreno && campo === "kcal") s += `<rect x="${x(i) - ancho / 2}" y="${M.a}" width="${ancho}" height="${H - M.b - M.a}"
-      fill="var(--acento)" opacity=".08"/>`;
-    if (d[campo]) s += `<rect x="${x(i) - ancho * .35}" y="${y(d[campo])}" width="${ancho * .7}" height="${y(0) - y(d[campo])}"
-      rx="2" fill="${color}"><title>${d.fecha}: ${n(d[campo])}</title></rect>`;
-  });
-  const pts = serie.map((d, i) => d[objetivo] ? `${x(i)},${y(d[objetivo])}` : null).filter(Boolean);
-  if (pts.length) s += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--suave)" stroke-dasharray="4 3"/>`;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
-}
-function lineaPeso(serie) {
-  const vals = serie.flatMap((d) => [d.peso, d.peso_tendencia]).filter((v) => v);
-  if (!vals.length) return `<p class="vacio">Sin pesajes todavía.</p>`;
-  const min = Math.min(...vals) - .5, max = Math.max(...vals) + .5;
-  const y = escala(min, max, H - M.b, M.a), x = escala(0, serie.length - 1, M.i + 4, W - M.d - 4);
-  let s = ejes(min, max, serie, y, x);
-  serie.forEach((d, i) => { if (d.peso) s += `<circle cx="${x(i)}" cy="${y(d.peso)}" r="2.5" fill="var(--suave)"><title>${d.fecha}: ${d.peso} kg</title></circle>`; });
-  const pts = serie.map((d, i) => d.peso_tendencia ? `${x(i)},${y(d.peso_tendencia)}` : null).filter(Boolean);
-  s += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--peso)" stroke-width="2.5"/>`;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
-}
-
-async function pintarTendencias() {
-  const [t30, t90, p] = await Promise.all([api("/api/tendencia?dias=30"), api("/api/tendencia?dias=90"), api("/api/perfil")]);
-  $("g-kcal").innerHTML = barras(t30.serie, "kcal", "objetivo_kcal", "var(--kcal)");
-  $("g-prot").innerHTML = barras(t30.serie, "proteina", "objetivo_proteina", "var(--prot)");
-  $("g-peso").innerHTML = lineaPeso(t90.serie);
-  const m = t30.medias_dias_apuntados;
-  $("periodo").innerHTML = [
-    `Días apuntados (30): <b>${t30.dias_apuntados}</b>`,
-    m ? `Media: <b>${n(m.kcal)} kcal · ${n(m.proteina)} g proteína</b>` : null,
-    (() => { const g = t30.serie.filter((d) => d.grasa_pct); return g.length > 1 ?
-      `Grasa corporal: <b>${g[0].grasa_pct.toLocaleString("es-ES")} → ${g[g.length - 1].grasa_pct.toLocaleString("es-ES")} %</b>` : null; })(),
-    t30.variacion_peso != null ? `Peso en 30 días: <b>${t30.variacion_peso > 0 ? "+" : ""}${t30.variacion_peso.toLocaleString("es-ES")} kg</b>` : null,
-  ].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
-  const objetivo = { definir: "definir", volumen: "volumen", mantener: "mantener", recomposicion: "recomposición" }[p.objetivo];
-  $("perfil").textContent = [p.edad && `${p.edad} años`, p.altura_cm && `${p.altura_cm} cm`,
-    p.peso_tendencia && `${p.peso_tendencia.toLocaleString("es-ES")} kg`, p.imc && `IMC ${p.imc.valor.toLocaleString("es-ES")} (${p.imc.clase})`,
-    objetivo && `objetivo: ${objetivo}`].filter(Boolean).join(" · ") || "Sin perfil todavía";
-}
-
-pintarDia().catch((e) => { $("aviso").innerHTML = `<div class="aviso">No he podido cargar el día: ${e.message}</div>`; });
-pintarTendencias().catch((e) => console.error(e));
-
-// --- pestañas --------------------------------------------------------------------------------------------------
+const d1 = (x) => x == null ? "—" : x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x]);
-const DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const hoyISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
+const DIAS_LARGOS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const MOMENTO = { desayuno: "Desayuno", media_manana: "Media mañana", comida: "Comida", merienda: "Merienda",
                   cena: "Cena", picoteo: "Picoteo" };
-function pestana() {
-  const p = (location.hash || "#dia").slice(1);
-  for (const id of ["dia", "cocina", "compra"]) $("p-" + id).hidden = id !== p;
-  document.querySelectorAll(".pestanas a").forEach((a) => a.classList.toggle("activa", a.dataset.p === p));
-  if (p === "cocina") pintarCocina().catch((e) => console.error(e));
-  if (p === "compra") pintarCompra().catch((e) => console.error(e));
-}
-window.addEventListener("hashchange", pestana);
+const MOMENTO_SUPL = { manana: "Por la mañana", con_comida: "Con comida", pre_entreno: "Antes de entrenar",
+                       post_entreno: "Después de entrenar", noche: "Por la noche", cualquiera: "Cuando sea" };
+const TITULOS = { hoy: "Hoy", entreno: "Entreno", cocina: "Cocina", compra: "Compra", progreso: "Progreso" };
+let fecha = new URLSearchParams(location.search).get("fecha") || hoyISO();
 
-function lunes() {
-  const d = new Date(hoyISO() + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
-  return d.toISOString().slice(0, 10);
-}
-async function pintarCocina() {
-  const [gustos, platos, productos, probados, menus] = await Promise.all([api("/api/gustos"), api("/api/platos"),
-    api("/api/productos"), api("/api/probados"), api("/api/menus")]);
-  const m = menus.find((x) => x.semana === lunes()) || null;
-  $("menu").innerHTML = !m ? `<p class="vacio">No hay menú para esta semana. Pídeselo a Jarvis o díctale el tuyo.</p>` :
-    `<p class="datos" style="margin:0 0 8px"><b>${esc(m.nombre)}</b> · ${m.autor === "jarvis" ? "propuesto por Jarvis" : "tuyo"}</p>
-     <table class="menu">${m.dias.map((d, i) => `<tr><td>${DIAS[i]}<br><small>${n(m.totales_dia[i].kcal)} kcal</small></td><td>${
-       d.map((t) => `${MOMENTO[t.momento]}: <b>${esc(t.plato || t.descripcion)}</b>${t.raciones !== 1 ? ` ×${t.raciones}` : ""}`).join("<br>")
-     }</td></tr>`).join("")}</table>`;
-  const grupo = (k, titulo) => gustos[k].length ? `<h3>${titulo}</h3><div class="chips">${gustos[k].map((g) =>
-    `<span class="chip ${k}">${esc(g.alimento)}${g.matiz ? ` <small>· ${esc(g.matiz)}</small>` : ""}</span>`).join("")}</div>` : "";
-  $("gustos").innerHTML = (grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones") +
-    grupo("no", "No lo como")) || `<p class="vacio">Todavía nada. Cuéntale a Jarvis lo que comes y lo que no.</p>`;
-  $("platos").innerHTML = platos.length ? platos.map((p) => `<li><span>${esc(p.nombre)}${p.ingredientes.length ?
-    `<br><small class="vacio">${p.ingredientes.map((i) => esc(i.nombre)).join(", ")}</small>` : ""}</span>
-    <span class="macros">${n(p.kcal)} kcal<br>P ${n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}</span></li>`).join("")
-    : `<li class="vacio">Sin platos guardados. Dile a Jarvis «guarda esto como mi desayuno de siempre».</li>`;
-  $("despensa").innerHTML = productos.length ? productos.map((p) => `<li><span>${esc(p.nombre)}${p.marca ?
-    ` <small class="vacio">${esc(p.marca)}</small>` : ""}${p.racion ? `<br><small class="vacio">ración: ${esc(p.racion)}${
-    p.racion_g ? ` (${n(p.racion_g)} g)` : ""}</small>` : ""}</span><span class="macros">${n(p.kcal)} kcal/100 g<br>P ${
-    n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}</span></li>`).join("")
-    : `<li class="vacio">Vacía. Mándale a Jarvis una foto de la etiqueta de un producto.</li>`;
-  const VAL = { me_gusta: "👍 Le gusta", normal: "😐 Normal", no: "👎 No" };
-  $("probados").innerHTML = probados.length ? probados.map((p) => `<li><span>${esc(p.alimento)}${p.parecido_a ?
-    ` <small class="vacio">(como ${esc(p.parecido_a)})</small>` : ""}${p.nota ? `<br><small class="vacio">${esc(p.nota)}</small>` : ""}</span>
-    <span class="macros">${p.valoracion ? VAL[p.valoracion] : "Pendiente"}<br>${p.fecha.slice(8, 10)}/${p.fecha.slice(5, 7)}</span></li>`).join("")
-    : `<li class="vacio">Nada todavía. Jarvis te irá proponiendo cosas parecidas a lo que ya te gusta.</li>`;
-}
-
+async function api(ruta) { const r = await fetch(ruta); if (!r.ok) throw new Error(`${ruta}: ${r.status}`); return r.json(); }
 async function enviar(ruta, metodo, cuerpo) {
   const r = await fetch(ruta, { method: metodo, headers: { "Content-Type": "application/json" },
                                 body: cuerpo ? JSON.stringify(cuerpo) : undefined });
   if (!r.ok) throw new Error(`${ruta}: ${r.status}`);
 }
+const fechaLarga = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+const mayus = (t) => t.replace(/^./, (c) => c.toUpperCase());
+
+// --- navegación ------------------------------------------------------------------------------------------------
+function pestana() {
+  const p = (location.hash || "#hoy").slice(1);
+  const actual = TITULOS[p] ? p : "hoy";
+  for (const id in TITULOS) $("p-" + id).hidden = id !== actual;
+  document.querySelectorAll("nav.abajo a").forEach((a) => a.classList.toggle("activa", a.dataset.p === actual));
+  $("titulo").textContent = actual === "hoy" && fecha !== hoyISO() ? mayus(fechaLarga(fecha).split(",")[0]) : TITULOS[actual];
+  $("selector-fecha").hidden = actual !== "hoy";
+  $("subtitulo").textContent = actual === "hoy" ? fechaLarga(fecha) : "";
+  ({ hoy: pintarHoy, entreno: pintarEntreno, cocina: pintarCocina, compra: pintarCompra, progreso: pintarProgreso })[actual]()
+    .catch((e) => console.error(e));
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", pestana);
+function mover(dias) {
+  const d = new Date(fecha + "T12:00:00"); d.setDate(d.getDate() + dias);
+  fecha = d.toISOString().slice(0, 10);
+  history.replaceState(null, "", (fecha === hoyISO() ? location.pathname : `?fecha=${fecha}`) + location.hash);
+  pestana();
+}
+$("antes").onclick = () => mover(-1);
+$("despues").onclick = () => mover(1);
+
+// --- hoy -------------------------------------------------------------------------------------------------------
+function anillo(valor, objetivo) {
+  const r = 56, c = 2 * Math.PI * r, pct = objetivo ? Math.min(valor / objetivo, 1) : 0;
+  const pasado = objetivo && valor > objetivo * 1.05;
+  const queda = objetivo ? objetivo - valor : null;
+  return `<svg viewBox="0 0 132 132" width="132" height="132"><circle cx="66" cy="66" r="${r}" fill="none" stroke="var(--linea)" stroke-width="12"/>
+    <circle cx="66" cy="66" r="${r}" fill="none" stroke="${pasado ? "var(--grasa)" : "var(--kcal)"}" stroke-width="12" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}"/></svg>
+    <div class="centro"><b class="num">${n(queda != null ? Math.abs(queda) : valor)}</b>
+      <span>${queda == null ? "kcal" : queda >= 0 ? "kcal quedan" : "kcal de más"}</span></div>`;
+}
+function macro(nombre, valor, objetivo, color) {
+  const pct = objetivo ? Math.min(100, valor / objetivo * 100) : 0;
+  return `<div class="macro"><div class="fila entre"><span>${nombre}</span><span class="num"><b>${n(valor)}</b>${
+    objetivo ? ` / ${n(objetivo)}` : ""} g</span></div><div class="barra"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+}
+function momentoDe(hora) { const h = +hora.slice(0, 2); return h < 11 ? "Desayuno" : h < 13 ? "Media mañana" : h < 17 ? "Comida" : h < 20 ? "Merienda" : "Cena"; }
+const marca = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+async function pintarHoy() {
+  $("despues").disabled = fecha >= hoyISO();
+  const r = await api(`/api/resumen?fecha=${fecha}`);
+  const o = r.objetivo || {};
+  $("aviso-perfil").innerHTML = r.perfil_completo ? "" : `<div class="aviso"><b>Falta tu perfil.</b> Dile a Jarvis
+    «empezamos con la dieta» y te hace el chequeo inicial; con eso salen tus objetivos.</div>`;
+  $("anillo").innerHTML = anillo(r.total.kcal, o.kcal);
+  $("macros").innerHTML = `<div class="macro" style="margin-bottom:12px"><div class="fila entre"><span>Comido</span>
+    <span class="num"><b>${n(r.total.kcal)}</b>${o.kcal ? ` / ${n(o.kcal)}` : ""} kcal</span></div></div>` +
+    macro("Proteína", r.total.proteina, o.proteina, "var(--prot)") + macro("Hidratos", r.total.hidratos, o.hidratos, "var(--hc)") +
+    macro("Grasa", r.total.grasa, o.grasa, "var(--grasa)");
+  const d = r.dia || {};
+  $("pildoras").innerHTML = [
+    `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Día de descanso"}</span>`,
+    r.peso ? `<span class="pildora">Peso <b>${d1(r.peso)} kg</b></span>` : "",
+    r.grasa_pct ? `<span class="pildora">Grasa <b>${d1(r.grasa_pct)} %</b></span>` : "",
+    r.gasto.kcal ? `<span class="pildora">Gasto <b>${n(r.gasto.kcal)}</b> ${r.gasto.fuente === "adaptativo" ? "(real)" : "(estimado)"}</span>` : "",
+    d.pasos != null ? `<span class="pildora">Pasos <b>${n(d.pasos)}</b></span>` : "",
+    d.sueno_h != null ? `<span class="pildora">Sueño <b>${d1(d.sueno_h)} h</b></span>` : "",
+  ].join("");
+  const s = r.suplementos;
+  $("t-supl").hidden = !s.length;
+  $("supl-cuenta").textContent = s.length ? `${s.filter((x) => x.tomado).length} de ${s.length}` : "";
+  $("supl").innerHTML = s.map((x) => `<li><button class="check ${x.tomado ? "si" : ""}" data-supl="${x.id}" data-tomado="${x.tomado ? 1 : ""}"
+      aria-label="${esc(x.nombre)}">${marca}</button>
+    <span class="tit">${esc(x.nombre)}<span class="sub">${[x.dosis, MOMENTO_SUPL[x.momento]].filter(Boolean).map(esc).join(" · ")}</span></span>
+    <span class="der">${x.hora ? esc(x.hora) : ""}</span></li>`).join("");
+  $("comidas-cuenta").textContent = r.comidas.length ? `${n(r.total.kcal)} kcal` : "";
+  let previo = "", html = "";
+  for (const c of r.comidas) {
+    const m = momentoDe(c.cuando.slice(11, 16));
+    if (m !== previo) { html += `${previo ? "</ul>" : ""}<div class="momento">${m}</div><ul class="lista">`; previo = m; }
+    html += `<li><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${n(c.proteina)} · H ${
+      n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`;
+  }
+  $("comidas").innerHTML = html ? html + "</ul>" : `<p class="vacio">Nada apuntado. Cuéntale a Jarvis lo que comes o mándale una foto del plato.</p>`;
+}
+$("supl").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-supl]"); if (!b) return;
+  b.classList.toggle("si");
+  await enviar(`/api/suplementos/${b.dataset.supl}/tomas/${fecha}`, b.dataset.tomado ? "DELETE" : "PUT");
+  pintarHoy();
+});
+
+// --- entreno ---------------------------------------------------------------------------------------------------
+function lunesDe(iso) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.toISOString().slice(0, 10); }
+async function pintarEntreno() {
+  const [t, perfil] = await Promise.all([api("/api/tendencia?dias=30"), api("/api/perfil")]);
+  const l = lunesDe(hoyISO());
+  const semana = Array.from({ length: 7 }, (_, i) => { const d = new Date(l + "T12:00:00"); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
+  const porFecha = Object.fromEntries(t.serie.map((d) => [d.fecha, d]));
+  $("semana").innerHTML = semana.map((f, i) => {
+    const d = porFecha[f]; const entreno = d ? d.entreno : (perfil.dias_entreno || []).includes(i);
+    return `<div class="${entreno ? "entreno" : ""} ${f === hoyISO() ? "hoy" : ""}">${DIAS[i]}<b>${+f.slice(8, 10)}</b><i style="${d && d.comidas ? "" : "opacity:0"}"></i></div>`;
+  }).join("");
+  const con = (g) => { const x = t.serie.filter((d) => d.comidas && d.entreno === g); return x.length ? {
+    kcal: x.reduce((a, d) => a + d.kcal, 0) / x.length, prot: x.reduce((a, d) => a + d.proteina, 0) / x.length, n: x.length } : null; };
+  const caja = (titulo, v) => `<div><span>${titulo}</span><b class="num">${v ? n(v.kcal) : "—"}</b><span>${v ? `kcal · ${n(v.prot)} g prot. · ${v.n} días` : "sin datos"}</span></div>`;
+  $("comparar").innerHTML = caja("Días de entreno", con(true)) + caja("Días de descanso", con(false));
+}
+
+// --- cocina ----------------------------------------------------------------------------------------------------
+let segmento = "menu";
+$("seg-cocina").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  segmento = b.dataset.s;
+  document.querySelectorAll("#seg-cocina button").forEach((x) => x.classList.toggle("activo", x === b));
+  pintarCocina();
+});
+const macrosTexto = (p) => `P ${n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}`;
+async function pintarCocina() {
+  const el = $("cocina");
+  if (segmento === "menu") {
+    const menus = await api("/api/menus"); const m = menus.find((x) => x.semana === lunesDe(hoyISO()));
+    el.innerHTML = !m ? `<p class="vacio">No hay menú para esta semana. Pídeselo a Jarvis («hazme el menú de la semana»)
+      o díctale el tuyo.</p>` : `<h2>${esc(m.nombre)} <small>${m.autor === "jarvis" ? "de Jarvis" : "tuyo"}</small></h2>
+      <table class="menu">${m.dias.map((d, i) => `<tr><td>${DIAS_LARGOS[i]}<br><small class="num">${n(m.totales_dia[i].kcal)} kcal</small></td><td>${
+        d.map((t) => `<small>${MOMENTO[t.momento]}</small><br>${esc(t.plato || t.descripcion)}${t.raciones !== 1 ? ` ×${t.raciones}` : ""}`).join("<br>")}</td></tr>`).join("")}</table>`;
+  } else if (segmento === "platos") {
+    const platos = await api("/api/platos");
+    el.innerHTML = platos.length ? `<ul class="lista">${platos.map((p) => `<li><span class="icono">🍽️</span><span class="tit">${esc(p.nombre)}<span class="sub">${
+      p.ingredientes.map((i) => esc(i.nombre)).join(", ") || macrosTexto(p)}</span></span><span class="der"><b class="num">${n(p.kcal)}</b> kcal<br>${macrosTexto(p)}</span></li>`).join("")}</ul>`
+      : `<p class="vacio">Sin platos. Dile a Jarvis «guarda esto como mi desayuno de siempre».</p>`;
+  } else if (segmento === "despensa") {
+    const ps = await api("/api/productos");
+    el.innerHTML = ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">🏷️</span><span class="tit">${esc(p.nombre)}<span class="sub">${
+      [p.marca, p.racion && `ración ${p.racion}${p.racion_g ? ` (${n(p.racion_g)} g)` : ""}`].filter(Boolean).map(esc).join(" · ")}</span></span>
+      <span class="der"><b class="num">${n(p.kcal)}</b> kcal/100 g<br>${macrosTexto(p)}</span></li>`).join("")}</ul>`
+      : `<p class="vacio">Vacía. Mándale a Jarvis una foto de la etiqueta de un producto.</p>`;
+  } else if (segmento === "gustos") {
+    const g = await api("/api/gustos");
+    const grupo = (k, t) => g[k].length ? `<h3>${t}</h3><div class="chips">${g[k].map((x) => `<span class="chip ${k}">${esc(x.alimento)}${
+      x.matiz ? ` <small>· ${esc(x.matiz)}</small>` : ""}</span>`).join("")}</div>` : "";
+    el.innerHTML = (grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones") + grupo("no", "No lo como"))
+      || `<p class="vacio">Todavía nada. Cuéntale a Jarvis lo que comes y lo que no.</p>`;
+  } else if (segmento === "probados") {
+    const ps = await api("/api/probados");
+    const VAL = { me_gusta: "👍", normal: "😐", no: "👎" };
+    el.innerHTML = ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">${p.valoracion ? VAL[p.valoracion] : "🧪"}</span>
+      <span class="tit">${esc(p.alimento)}<span class="sub">${[p.parecido_a && `parecido a ${p.parecido_a}`, p.nota].filter(Boolean).map(esc).join(" · ")
+      || (p.valoracion ? "" : "Propuesto, sin probar")}</span></span><span class="der num">${+p.fecha.slice(8, 10)}/${+p.fecha.slice(5, 7)}</span></li>`).join("")}</ul>`
+      : `<p class="vacio">Nada todavía. Jarvis te irá proponiendo cosas parecidas a lo que ya te gusta, una por semana como mucho.</p>`;
+  } else {
+    const ss = await api("/api/suplementos");
+    el.innerHTML = ss.length ? `<ul class="lista">${ss.map((s) => `<li><span class="icono">💊</span><span class="tit">${esc(s.nombre)}${
+      s.activo ? "" : " <small>(ahora no)</small>"}<span class="sub">${[s.marca, s.dosis, MOMENTO_SUPL[s.momento],
+      s.dias === "entreno" ? "solo días de entreno" : ""].filter(Boolean).map(esc).join(" · ")}</span></span></li>`).join("")}</ul>`
+      : `<p class="vacio">Sin suplementos. Mándale a Jarvis una foto del bote (creatina, omega 3…).</p>`;
+  }
+}
+
+// --- compra ----------------------------------------------------------------------------------------------------
 async function pintarCompra() {
   const lista = await api("/api/compra");
-  $("compra").innerHTML = lista.length ? lista.map((a) => `<li class="${a.hecho ? "hecho" : ""}"><input type="checkbox"
-    data-id="${a.id}" ${a.hecho ? "checked" : ""} aria-label="${esc(a.articulo)}"><span>${esc(a.articulo)}</span>
-    <small>${esc(a.cantidad || "")}${a.origen && a.origen !== "a mano" ? `<br>${esc(a.origen)}` : ""}</small></li>`).join("")
-    : `<li class="vacio">La lista está vacía.</li>`;
+  const quedan = lista.filter((a) => !a.hecho).length;
+  $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : "Todo comprado") : "";
+  $("compra").innerHTML = lista.length ? lista.map((a) => `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
+      data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
+    <span class="tit">${esc(a.articulo)}${a.origen && a.origen !== "a mano" ? `<span class="sub">${esc(a.origen)}</span>` : ""}</span>
+    <span class="der">${esc(a.cantidad || "")}</span></li>`).join("")
+    : `<li><p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p></li>`;
 }
-$("compra").addEventListener("change", async (e) => {
-  if (e.target.dataset.id) { await enviar(`/api/compra/${e.target.dataset.id}`, "PATCH", { hecho: e.target.checked }); pintarCompra(); }
+$("compra").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-compra]"); if (!b) return;
+  await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho }); pintarCompra();
 });
 $("anadir").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const texto = $("articulo").value.trim();
-  if (!texto) return;
+  const texto = $("articulo").value.trim(); if (!texto) return;
   const [articulo, ...resto] = texto.split(",");
   await enviar("/api/compra", "POST", { articulo: articulo.trim(), cantidad: resto.join(",").trim() || null });
   $("articulo").value = ""; pintarCompra();
 });
 $("limpiar").onclick = async () => { await enviar("/api/compra/limpiar", "POST"); pintarCompra(); };
+
+// --- progreso --------------------------------------------------------------------------------------------------
+const W = 680, H = 190, M = { i: 34, d: 8, a: 10, b: 22 };
+const escala = (min, max, a, b) => (v) => a + (v - min) / ((max - min) || 1) * (b - a);
+function ejes(min, max, serie, y, x, fmt = n) {
+  let s = ""; const paso = Math.max(1, Math.round(serie.length / 5));
+  for (const v of [min, (min + max) / 2, max]) s += `<line x1="${M.i}" x2="${W - M.d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linea)"/>
+    <text x="${M.i - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  serie.forEach((d, i) => { if (i % paso === 0) s += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${+d.fecha.slice(8, 10)}/${+d.fecha.slice(5, 7)}</text>`; });
+  return s;
+}
+function barras(serie, campo, objetivo, color) {
+  const max = Math.max(1, ...serie.map((d) => Math.max(d[campo] || 0, d[objetivo] || 0))) * 1.08;
+  const y = escala(0, max, H - M.b, M.a), ancho = (W - M.i - M.d) / serie.length, x = (i) => M.i + ancho * (i + .5);
+  let s = ejes(0, max, serie, y, x);
+  serie.forEach((d, i) => {
+    if (d.entreno) s += `<rect x="${x(i) - ancho / 2}" y="${M.a}" width="${ancho}" height="${H - M.b - M.a}" fill="var(--acento-suave)" opacity=".7"/>`;
+    if (d[campo]) s += `<rect x="${x(i) - ancho * .32}" y="${y(d[campo])}" width="${ancho * .64}" height="${y(0) - y(d[campo])}" rx="3" fill="${color}"/>`;
+  });
+  const pts = serie.map((d, i) => d[objetivo] ? `${x(i)},${y(d[objetivo])}` : null).filter(Boolean);
+  if (pts.length) s += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--suave)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+  return `<svg class="grafico" viewBox="0 0 ${W} ${H}">${s}</svg>`;
+}
+function lineaPeso(serie) {
+  const vals = serie.flatMap((d) => [d.peso, d.peso_tendencia]).filter(Boolean);
+  if (!vals.length) return `<p class="vacio">Sin pesajes todavía. Cuando conectemos tu báscula Renpho llegarán solos.</p>`;
+  const min = Math.floor(Math.min(...vals) - .5), max = Math.ceil(Math.max(...vals) + .5);
+  const y = escala(min, max, H - M.b, M.a), x = escala(0, serie.length - 1, M.i + 4, W - M.d - 4);
+  let s = ejes(min, max, serie, y, x, d1);
+  const g = serie.map((d, i) => [i, d.grasa_pct]).filter(([, v]) => v);
+  if (g.length > 1) {
+    const gmin = Math.min(...g.map(([, v]) => v)) - 1, gmax = Math.max(...g.map(([, v]) => v)) + 1, yg = escala(gmin, gmax, H - M.b, M.a);
+    s += `<polyline points="${g.map(([i, v]) => `${x(i)},${yg(v)}`).join(" ")}" fill="none" stroke="var(--grasa)" stroke-width="1.5" opacity=".7"/>`;
+  }
+  serie.forEach((d, i) => { if (d.peso) s += `<circle cx="${x(i)}" cy="${y(d.peso)}" r="2.6" fill="var(--tenue)"/>`; });
+  const pts = serie.map((d, i) => d.peso_tendencia ? `${x(i)},${y(d.peso_tendencia)}` : null).filter(Boolean);
+  s += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--peso)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+  return `<svg class="grafico" viewBox="0 0 ${W} ${H}">${s}</svg>`;
+}
+async function pintarProgreso() {
+  const [t30, t90, p, cons] = await Promise.all([api("/api/tendencia?dias=30"), api("/api/tendencia?dias=90"),
+                                                 api("/api/perfil"), api("/api/suplementos/constancia?dias=30")]);
+  const objetivo = { definir: "Definir", volumen: "Volumen", mantener: "Mantener", recomposicion: "Recomposición" }[p.objetivo];
+  $("perfil").innerHTML = [p.edad && `${p.edad} años`, p.altura_cm && `${p.altura_cm} cm`, p.peso_tendencia && `<b>${d1(p.peso_tendencia)} kg</b>`,
+    p.imc && `IMC <b>${d1(p.imc.valor)}</b> (${p.imc.clase})`, objetivo && `Objetivo: <b>${objetivo}</b>`]
+    .filter(Boolean).map((x) => `<span class="pildora">${x}</span>`).join("") || `<p class="vacio">Sin perfil todavía.</p>`;
+  $("g-peso").innerHTML = lineaPeso(t90.serie);
+  $("g-kcal").innerHTML = barras(t30.serie, "kcal", "objetivo_kcal", "var(--kcal)");
+  $("g-prot").innerHTML = barras(t30.serie, "proteina", "objetivo_proteina", "var(--prot)");
+  $("constancia").innerHTML = cons.length ? cons.map((c) => { const pct = c.tocaban ? c.tomados / c.tocaban * 100 : 0;
+    return `<li><span class="tit">${esc(c.nombre)}<div class="barra"><i style="width:${pct}%;background:var(--supl)"></i></div></span>
+      <span class="der"><b class="num">${c.tomados}</b>/${c.tocaban} días</span></li>`; }).join("")
+    : `<li><p class="vacio">Sin suplementos.</p></li>`;
+  const m = t30.medias_dias_apuntados;
+  $("periodo").innerHTML = [`Días apuntados <b>${t30.dias_apuntados}</b>`, m && `Media <b>${n(m.kcal)} kcal</b>`,
+    m && `Proteína <b>${n(m.proteina)} g</b>`, t30.variacion_peso != null && `Peso <b>${t30.variacion_peso > 0 ? "+" : ""}${d1(t30.variacion_peso)} kg</b>`,
+    t30.gasto.kcal && `Gasto <b>${n(t30.gasto.kcal)} kcal</b> ${t30.gasto.fuente === "adaptativo" ? "(real)" : "(estimado)"}`]
+    .filter(Boolean).map((x) => `<span class="pildora">${x}</span>`).join("");
+}
+
 pestana();
 </script>
 </body>

@@ -220,3 +220,33 @@ def test_sumar_cantidades():
     assert sumar_cantidades({"150 g": 9}) == "1,35 kg"
     assert sumar_cantidades({"200 ml": 2, "1 lata": 3, "2": 2}) == "400 ml + 4 + 1 lata ×3"
     assert sumar_cantidades({"una pizca": 1}) == "una pizca"
+
+
+def test_suplementos(cliente):
+    cliente.patch("/api/perfil", json=PERFIL)       # entrena lunes, miércoles y viernes
+    crea = cliente.post("/api/suplementos", json={"nombre": "Creatina", "dosis": "5 g", "momento": "manana"}).json()
+    pre = cliente.post("/api/suplementos", json={"nombre": "Cafeína", "dosis": "200 mg", "momento": "pre_entreno",
+                                                 "dias": "entreno"}).json()
+    assert cliente.post("/api/suplementos", json={"nombre": "x", "momento": "siempre"}).status_code == 422
+    lunes = cliente.get("/api/suplementos/dia?f=2026-12-14").json()
+    martes = cliente.get("/api/suplementos/dia?f=2026-12-15").json()
+    assert [s["nombre"] for s in lunes] == ["Creatina", "Cafeína"] and [s["nombre"] for s in martes] == ["Creatina"]
+    cliente.put(f"/api/suplementos/{crea['id']}/tomas/2026-12-14")
+    cliente.put(f"/api/suplementos/{crea['id']}/tomas/2026-12-14")          # dos veces: sigue siendo una toma
+    r = cliente.get("/api/resumen?fecha=2026-12-14").json()
+    assert [(s["nombre"], s["tomado"]) for s in r["suplementos"]] == [("Creatina", True), ("Cafeína", False)]
+    cliente.delete(f"/api/suplementos/{crea['id']}/tomas/2026-12-14")
+    assert cliente.get("/api/suplementos/dia?f=2026-12-14").json()[0]["tomado"] is False
+    cliente.put(f"/api/suplementos/{pre['id']}", json={**pre, "activo": False})
+    assert len(cliente.get("/api/suplementos/dia?f=2026-12-14").json()) == 1
+    assert cliente.delete(f"/api/suplementos/{pre['id']}").status_code == 204
+    assert cliente.put("/api/suplementos/999/tomas/2026-12-14").status_code == 404
+    assert cliente.get("/api/suplementos/constancia?dias=7").json()[0]["nombre"] == "Creatina"
+
+
+def test_manifest_e_iconos(cliente):
+    assert cliente.get("/manifest.webmanifest").json()["display"] == "standalone"
+    assert cliente.get("/icono.svg").headers["content-type"].startswith("image/svg")
+    assert cliente.get("/icono-180.png").status_code == 200
+    assert cliente.get("/salud").json() == {"ok": True}
+    assert cliente.get("/main.py").status_code == 404
