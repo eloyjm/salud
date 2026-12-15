@@ -1,7 +1,8 @@
 """Existencias de la despensa: cuánto queda de cada producto, cuánto va a durar y qué hay que comprar.
 
-- Se guardan en gramos (o ml); `unidad` (g, ml, ud) es cómo se enseñan y se mandan. Sin elegirla, los productos que se
-  cuentan (yogures, plátanos, panes) van en unidades, salvo lonchas y rebanadas, y el resto en g o ml.
+- Se guardan en gramos (o ml); `unidad` (envase, ud, g, ml) es cómo se enseñan y se mandan. Sin elegirla, lo que se
+  compra en un envase de peso fijo (paquete de 225 g, bolsa de 200 g, brick de 1 l) va en envases (`envase_palabra`:
+  «paquete»); lo que se cuenta (yogures, plátanos, panes), en unidades, salvo lonchas y rebanadas; el resto, en g o ml.
 - Se gastan solas: lo que usa el menú de la semana (o, si esa semana no tiene, la plantilla más reciente) más
   `consumo_extra_semanal`, por `ajuste`. Cada toma se descuenta a su hora y el extra según pasa el tiempo. El cálculo
   es perezoso: al leerlas o cambiarlas se descuenta lo transcurrido desde `ultima_actualizacion`.
@@ -15,21 +16,38 @@ from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
 
-from .cantidades import contable, clave, es_liquido, gramos_comprados, gramos_ingrediente, gramos_unidad, para_comprar
+from .cantidades import (DICE_ENVASE, contable, clave, es_liquido, gramos_comprados, gramos_en, gramos_ingrediente,
+                         gramos_unidad, para_comprar)
 
 HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
 DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
-          "supermercado", "en_cesta", "consumo_extra_semanal", "aviso_dias", "ajuste", "envase", "envase_g",
+          "envase_palabra", "existencias_g", "supermercado", "en_cesta", "consumo_extra_semanal", "aviso_dias", "ajuste", "envase",
+          "envase_g",
           "ultima_actualizacion", "existencias_motivo", "cesta_auto")
 
 
 
 # --- unidades ----------------------------------------------------------------------------------------------------
+def por_envase(p: dict) -> bool:
+    """Se compra en un envase de peso fijo («paquete de 225 g», «brick de 1 l»; no «pack de 4»)."""
+    return bool(p.get("envase_g") and p.get("envase") and gramos_en(p["envase"]))
+
+
+def envase_palabra(p: dict) -> str | None:
+    """«paquete» de «paquete de 225 g»; si el envase no lo dice («225 g»), «envase»."""
+    if not por_envase(p):
+        return None
+    m = DICE_ENVASE.search(clave(p["envase"]))
+    return m[1] if m else "envase"
+
+
 def unidad_de(p: dict) -> str:
-    if p["unidad"] and (p["unidad"] != "ud" or gramos_unidad(p)):
+    if p["unidad"] and (p["unidad"] != "ud" or gramos_unidad(p)) and (p["unidad"] != "envase" or por_envase(p)):
         return p["unidad"]
+    if por_envase(p):
+        return "envase"
     cont = contable(p)
     if cont and not clave(cont[1]).startswith(("loncha", "rebanada")):
         return "ud"
@@ -38,11 +56,12 @@ def unidad_de(p: dict) -> str:
 
 def factor(p: dict) -> float:
     """Gramos que hay en una unidad del producto."""
-    return gramos_unidad(p) if unidad_de(p) == "ud" else 1
+    u = unidad_de(p)
+    return gramos_unidad(p) if u == "ud" else p["envase_g"] if u == "envase" else 1
 
 
 def en_unidad(p: dict, gramos: float | None) -> float | None:
-    return None if gramos is None else round(gramos / factor(p), 2 if unidad_de(p) == "ud" else 1)
+    return None if gramos is None else round(gramos / factor(p), 2 if unidad_de(p) in ("ud", "envase") else 1)
 
 
 # --- consumo -----------------------------------------------------------------------------------------------------
@@ -102,7 +121,8 @@ def _vista(p: dict, gasto_semana: float, en_cesta: bool) -> dict:
     dias = quedan / diario if diario and quedan is not None else None
     estado = "sin_datos" if dias is None else "agotado" if dias <= 0 else "poco" if dias <= p["aviso_dias"] else "ok"
     return {**{k: v for k, v in p.items() if k not in ("existencias_g", "consumo_extra_g")},
-            "existencias": en_unidad(p, quedan), "unidad": unidad_de(p),
+            "existencias": en_unidad(p, quedan), "unidad": unidad_de(p), "envase_palabra": envase_palabra(p),
+            "existencias_g": None if quedan is None else round(quedan), "unidad_peso": "ml" if es_liquido(p) else "g",
             "consumo_extra_semanal": en_unidad(p, p["consumo_extra_g"]), "consumo_diario": en_unidad(p, diario),
             "dias_restantes": None if dias is None else round(dias, 1), "estado": estado, "en_cesta": en_cesta}
 
@@ -165,6 +185,8 @@ def configurar(c, ahora: datetime, id: int, cambios: dict) -> dict:
         raise HTTPException(404, "Ese producto no está en la despensa")
     if cambios.get("unidad") == "ud" and not gramos_unidad(p):
         raise HTTPException(400, f"«{p['nombre']}» no tiene ración guardada: sin ella no se sabe cuánto pesa una unidad")
+    if cambios.get("unidad") == "envase" and not por_envase(p):
+        raise HTTPException(400, f"«{p['nombre']}» no tiene envase de peso fijo (envase y envase_g)")
     campos = dict(cambios)
     if "consumo_extra_semanal" in campos:
         campos["consumo_extra_g"] = campos.pop("consumo_extra_semanal") * factor({**p, **cambios})
@@ -205,7 +227,8 @@ def articulo(fila, productos: dict[int, dict]) -> dict:
     p = productos.get(d["producto_id"])
     gramos = d.pop("sumado_g")
     lleva = p is not None and p["existencias_g"] is not None
-    return {**d, "sumado": en_unidad(p, gramos) if lleva else None, "unidad": unidad_de(p) if lleva else None}
+    return {**d, "sumado": en_unidad(p, gramos) if lleva else None, "unidad": unidad_de(p) if lleva else None,
+            "envase_palabra": envase_palabra(p) if lleva else None}
 
 
 def comprado(c, ahora: datetime, id: int, hecho: bool, cantidad: float | None) -> None:

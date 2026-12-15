@@ -58,6 +58,8 @@ def base(cliente, reloj):
     postre = plato(cliente, "Yogur de postre", {"producto_id": yogur, "cantidad": "1 yogur"})
     casera = plato(cliente, "Pizza casera", {"producto_id": jamon, "gramos": 225})
     piadina = plato(cliente, "Pizza de piadina", {"producto_id": jamon, "cantidad": "medio paquete (~112 g)"})
+    for g in (jamon, pasta):   # se compran por paquetes, pero estos tests cuentan en gramos
+        cliente.patch(f"/api/productos/{g}", json={"unidad": "g"})
     fuera = plato(cliente, "Solomillo en casa de mis abuelos", {"producto_id": solomillo, "gramos": 300, "comprar": False},
                   {"nombre": "Pasta radiatori", "gramos": 350})
 
@@ -225,5 +227,25 @@ def test_unidad_de_cada_producto(cliente, reloj):
         return ver(cliente, producto(cliente, "X", **extra))["unidad"]
     assert unidad(racion_g=125, racion="1 yogur") == "ud" and unidad(racion_g=15, racion="1 loncha") == "g"
     assert unidad(racion_g=100, racion="100 g") == "g" and unidad(racion_g=30, racion="1 puñado (30 g)") == "g"
-    assert unidad(racion_g=250, racion="1 vaso (250 ml)", envase="brick de 1 l", envase_g=1000) == "ml"
+    assert unidad(racion_g=250, racion="1 vaso (250 ml)", envase="brick de 1 l", envase_g=1000) == "envase"
+    assert unidad(racion_g=125, racion="1 yogur", envase="pack de 4", envase_g=500) == "ud"   # se cuentan
     assert unidad() == "g"
+
+
+def test_existencias_en_envases(cliente, reloj):
+    """Lo que se compra en paquetes se cuenta en paquetes: por dentro, gramos."""
+    queso = producto(cliente, "Queso mozzarella rallado", racion_g=30, racion="1 puñado (30 g)",
+                     envase="bolsa de 200 g", envase_g=200)
+    pizza = plato(cliente, "Pizza", {"producto_id": queso, "gramos": 50})
+    menu(cliente, [[("cena", pizza, 1)]] * 7)
+    p = quedan(cliente, queso, 1.5)
+    assert (p["unidad"], p["envase_palabra"], p["existencias"], p["existencias_g"]) == ("envase", "bolsa", 1.5, 300)
+    assert p["consumo_diario"] == 0.25                                          # 50 g al día
+    reloj(LUNES + timedelta(days=1))                                            # la cena del lunes
+    assert (ver(cliente, queso)["existencias"], ver(cliente, queso)["existencias_g"]) == (1.25, 250)
+    a = cliente.post("/api/compra", json={"articulo": "Queso mozzarella rallado", "cantidad": "1 × bolsa de 200 g"}).json()
+    assert cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True}).json()["sumado"] == 1   # una bolsa
+    assert ver(cliente, queso)["existencias"] == 2.25
+    assert cliente.patch(f"/api/productos/{queso}", json={"unidad": "g"}).json()["existencias"] == 450
+    sin = producto(cliente, "Sin envase")
+    assert cliente.patch(f"/api/productos/{sin}", json={"unidad": "envase"}).status_code == 400
