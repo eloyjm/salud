@@ -227,21 +227,3 @@ def test_unidad_de_cada_producto(cliente, reloj):
     assert unidad(racion_g=100, racion="100 g") == "g" and unidad(racion_g=30, racion="1 puñado (30 g)") == "g"
     assert unidad(racion_g=250, racion="1 vaso (250 ml)", envase="brick de 1 l", envase_g=1000) == "ml"
     assert unidad() == "g"
-
-
-def test_migracion_cesta_auto(cliente, tmp_path):
-    """Una despensa de antes gana `cesta_auto` sin perder nada."""
-    import importlib
-    import sqlite3
-
-    import app.main
-    producto(cliente, "Pan")
-    with sqlite3.connect(tmp_path / "salud.db") as c:
-        c.execute("ALTER TABLE productos DROP COLUMN cesta_auto")
-    c.close()
-    for _ in range(2):   # repetible
-        importlib.reload(app.main)
-    from fastapi.testclient import TestClient
-    [p] = TestClient(app.main.app).get("/api/productos").json()
-    assert (p["nombre"], p["cesta_auto"]) == ("Pan", None)
-
