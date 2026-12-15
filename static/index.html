@@ -497,7 +497,7 @@ $("seg-cocina").addEventListener("click", (e) => {
 });
 const CATS = { proteina: ["Proteína", "🍗"], lacteos: ["Lácteos", "🥛"], cereales: ["Cereales y pan", "🍞"],
                fruta_verdura: ["Fruta y verdura", "🥦"], snacks: ["Snacks y dulces", "🍫"], bebidas: ["Bebidas", "🥤"],
-               salsas: ["Salsas y aceites", "🫒"], otros: ["Otros", "🛒"] };
+               salsas: ["Salsas, caldos y aceites", "🫒"], otros: ["Otros", "🛒"] };
 const macrosTexto = (p) => `P ${n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}`;
 const protAlta = (p) => p.proteina >= 15 || (p.kcal > 0 && p.proteina * 4 / p.kcal >= .3);
 const miniMacros = (p) => `<div class="mini-macros"><span style="--c:var(--prot)">${n(p.proteina)} P</span><span style="--c:var(--hc)">${

@@ -338,3 +338,8 @@ def test_categoria_por_nombre():
     assert categoria_de("Skyr natural", ["en:desserts", "en:dairy-desserts"]) == "lacteos"
     assert categoria_de("Nutella", ["en:spreads", "en:sweet-spreads", "en:cocoa-and-hazelnuts-spreads"]) == "snacks"
     assert categoria_de("Huevos camperos") == "proteina"
+    assert categoria_de("Mini pizzas jamón y queso Fiesta! x9") == "cereales"
+    assert categoria_de("Estrellitas (pasta para sopa)") == "cereales"
+    assert categoria_de("Caldo de pollo") == "salsas"
+    assert categoria_de("Puré de tomate (passata)") == "salsas"
+    assert categoria_de("Jamón cocido extra") == "proteina"
