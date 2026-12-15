@@ -511,21 +511,3 @@ def test_recetas_disponibles(cliente):
     assert next(x for x in cliente.get("/api/compra").json() if x["id"] == q["id"])["queda"] == 1
     cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True})
     assert faltan()["Burger"] == []
-
-
-def test_migracion_compra(cliente, tmp_path):
-    """Una lista de antes: se añaden las columnas y se reconoce el producto de cada artículo."""
-    import sqlite3
-    import app.main
-    p = cliente.post("/api/productos", json={"nombre": "Picos de pan", "kcal": 400, "proteina": 12, "hidratos": 70,
-                                             "grasa": 8}).json()
-    cliente.post("/api/compra", json={"articulo": "Picos de pan El Molino (normales)"})
-    with sqlite3.connect(tmp_path / "salud.db") as c:
-        for col in ("producto_id", "queda"):
-            c.execute(f"ALTER TABLE compra DROP COLUMN {col}")
-    c.close()
-    for _ in range(2):   # repetible
-        importlib.reload(app.main)
-    [a] = TestClient(app.main.app).get("/api/compra").json()
-    assert (a["producto_id"], a["queda"]) == (p["id"], 0)
-

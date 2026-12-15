@@ -380,20 +380,6 @@ def producto_del_articulo(articulo: str, productos: list[dict]) -> int | None:
     return max(hay, key=lambda x: len(palabras(x["nombre"])))["id"] if hay else None
 
 
-def migrar(c) -> None:
-    """Añade a la compra `producto_id` (y lo rellena por el nombre) y `queda` (2026-12-15). Se borra desplegado."""
-    columnas = {f["name"] for f in c.execute("PRAGMA table_info(compra)")}
-    if "queda" not in columnas:
-        c.execute("ALTER TABLE compra ADD COLUMN queda INTEGER NOT NULL DEFAULT 0")
-    if "producto_id" not in columnas:
-        c.execute("ALTER TABLE compra ADD COLUMN producto_id INTEGER")
-        productos = [dict(x) for x in c.execute("SELECT id, nombre FROM productos")]
-        for a in c.execute("SELECT id, articulo FROM compra").fetchall():
-            c.execute("UPDATE compra SET producto_id = ? WHERE id = ?",
-                      (producto_del_articulo(a["articulo"], productos), a["id"]))
-    c.commit()
-
-
 def faltan_en(plato: dict, pendientes: list[dict], productos: dict[int, dict]) -> list[str]:
     """Los ingredientes del plato que están por comprar (pendientes y sin «queda algo»). Con producto en los dos
     lados, por producto; si el artículo es de un producto y el ingrediente no dice cuál, solo si el ingrediente es
