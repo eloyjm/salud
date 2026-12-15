@@ -198,7 +198,7 @@ def test_platos_menu_y_compra(cliente):
     cliente.post("/api/compra", json={"articulo": "Macarrones"})          # ya estaba: no se duplica
     r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
     assert r["ya_estaban"] == 1
-    assert {a["articulo"]: a["cantidad"] for a in r["anadidos"]} == {"Pechuga de pollo": "600 g", "Huevos": "3"}
+    assert {a["articulo"]: a["cantidad"] for a in r["anadidos"]} == {"Pechuga de pollo": "~600 g", "Huevos": "3"}
     lista = cliente.get("/api/compra").json()
     assert len(lista) == 3
     cliente.patch(f"/api/compra/{lista[0]['id']}", json={"hecho": True})
@@ -367,3 +367,28 @@ def test_porciones_de_plato(cliente):
     assert _plato(cliente)["porciones"] == []
     c = cliente.post("/api/comidas", json={"plato_id": p["id"], "raciones": 0.67}).json()
     assert round(c["kcal"]) == round(700 * 0.67)
+
+
+def test_compra_en_envases(cliente):
+    from app.cocina import gramos_en, envase_de
+    assert gramos_en("6 lonchas (~90 g)") == 90 and gramos_en("1 l") == 1000 and gramos_en("4 x 120 g") == 480
+    assert envase_de("4 x 120 g") == {"envase": "pack de 4", "envase_g": 480}
+    jamon = cliente.post("/api/productos", json={"nombre": "Jamón cocido extra", "kcal": 100, "proteina": 20,
+        "hidratos": 1, "grasa": 2, "racion_g": 15, "racion": "1 loncha", "envase": "paquete de 225 g",
+        "envase_g": 225}).json()
+    yogur = cliente.post("/api/productos", json={"nombre": "Yogur proteico", "kcal": 60, "proteina": 10,
+        "hidratos": 4, "grasa": 0, "racion_g": 120, "racion": "1 yogur", "envase": "pack de 4", "envase_g": 480}).json()
+    desayuno = cliente.post("/api/platos", json={"nombre": "Desayuno", "kcal": 200, "proteina": 30, "hidratos": 10,
+        "grasa": 3, "ingredientes": [{"nombre": "Jamón cocido", "cantidad": "6 lonchas (~90 g)", "producto_id": jamon["id"]},
+                                     {"nombre": "Yogur proteico", "cantidad": "2 yogures"},
+                                     {"nombre": "Croquetas de la abuela", "cantidad": "6", "comprar": False}]}).json()
+    pizza = cliente.post("/api/platos", json={"nombre": "Pizza", "kcal": 900, "proteina": 50, "hidratos": 100,
+        "grasa": 30, "ingredientes": [{"nombre": "Jamón", "cantidad": "medio paquete", "producto_id": jamon["id"]}]}).json()
+    dias = [[{"momento": "desayuno", "plato_id": desayuno["id"]}] for _ in range(7)]
+    dias[0].append({"momento": "cena", "plato_id": pizza["id"]})
+    m = cliente.post("/api/menus", json={"nombre": "S", "semana": "2026-12-14", "dias": dias}).json()
+    r = {a["articulo"]: a["cantidad"] for a in cliente.post(f"/api/compra/desde-menu/{m['id']}").json()["anadidos"]}
+    # 7 × 90 g + medio paquete (112,5 g) = 742,5 g → 4 paquetes de 225 g = 50 lonchas
+    assert r["Jamón cocido extra"] == "4 × paquete de 225 g · necesitas 50 lonchas"
+    assert r["Yogur proteico"] == "4 × pack de 4 · necesitas 14 yogures"
+    assert "Croquetas de la abuela" not in r

@@ -14,6 +14,7 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
 import json
+import math
 import re
 import unicodedata
 from contextlib import closing
@@ -31,7 +32,7 @@ CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, marca TEXT,
     codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
-    categoria TEXT, foto TEXT);
+    categoria TEXT, foto TEXT, envase TEXT, envase_g REAL);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -47,7 +48,7 @@ DE_VALORACION = {"me_gusta": "me_gusta", "normal": "a_veces", "no": "no"}
 MOMENTOS = ("desayuno", "media_manana", "comida", "merienda", "cena", "picoteo")
 TRANSPORTE_OFF = None   # los tests ponen aquí un httpx.MockTransport
 OFF = "https://world.openfoodfacts.org/api/v2/product/{codigo}.json"
-OFF_CAMPOS = "product_name,brands,nutriments,serving_size,serving_quantity,image_front_url,categories_tags"
+OFF_CAMPOS = "product_name,brands,nutriments,serving_size,serving_quantity,image_front_url,categories_tags,quantity"
 FOTOS_OFF = re.compile(r"^https://images\.openfoodfacts\.org/[\w./-]+\.(jpg|jpeg|png|webp)$")
 CATEGORIAS = ("proteina", "lacteos", "cereales", "fruta_verdura", "snacks", "bebidas", "salsas", "otros")
 # Por las categorías de Open Food Facts (en:…) y, si no hay, por palabras del nombre. La primera que encaje.
@@ -139,12 +140,16 @@ class Producto(BaseModel):
     nota: str | None = Field(None, max_length=300)
     categoria: Literal["proteina", "lacteos", "cereales", "fruta_verdura", "snacks", "bebidas", "salsas",
                        "otros"] | None = None   # sin ella, se deduce del nombre
+    envase: str | None = Field(None, max_length=60)        # cómo se compra: «paquete de 225 g», «pack de 4», «1 l»
+    envase_g: float | None = Field(None, gt=0, le=50000)   # cuánto trae (g o ml), para la lista de la compra
 
 
 class Ingrediente(BaseModel):
     nombre: str = Field(min_length=1, max_length=100)
     cantidad: str | None = Field(None, max_length=60)   # por ración: «120 g», «1 lata»
     producto_id: int | None = None
+    gramos: float | None = Field(None, gt=0, le=5000)   # por ración, en g o ml (para sumar en la compra)
+    comprar: bool = True                                # False: no va a la lista (casero, lo hace otro…)
 
 
 class Porcion(BaseModel):
@@ -220,6 +225,74 @@ def macros_de(c, producto_id: int | None, gramos: float | None, unidades: float 
 
 CANTIDAD = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)?\s*$", re.I)
 A_BASE = {"g": ("g", 1), "kg": ("g", 1000), "ml": ("ml", 1), "l": ("ml", 1000)}
+
+
+GRAMOS = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b", re.I)
+POR_X = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b", re.I)
+A_G = {"g": 1, "kg": 1000, "ml": 1, "cl": 10, "l": 1000}
+NUMERO = re.compile(r"^\s*(\d+(?:[.,]\d+)?|medio|media|un|una|uno)\b", re.I)
+ENVASES = ("paquete", "envase", "brick", "bolsa", "pack", "bote", "lata", "tarrina", "caja", "botella")
+
+
+def _num(x: str) -> float:
+    return {"medio": .5, "media": .5, "un": 1, "una": 1, "uno": 1}.get(x.lower()) or float(x.replace(",", "."))
+
+
+def gramos_en(texto: str | None) -> float | None:
+    """Los gramos (o ml) que dice un texto: «6 lonchas (~90 g)» → 90, «1 l» → 1000, «4 x 120 g» → 480."""
+    if not texto:
+        return None
+    m = POR_X.search(texto)
+    if m:
+        return int(m[1]) * _num(m[2]) * A_G[m[3].lower()]
+    m = GRAMOS.search(texto)
+    return _num(m[1]) * A_G[m[2].lower()] if m else None
+
+
+def envase_de(cantidad: str | None) -> dict:
+    """El envase de Open Food Facts («225 g», «4 x 120 g», «1 L») como {envase, envase_g}."""
+    g = gramos_en(cantidad)
+    if not g:
+        return {}
+    m = POR_X.search(cantidad)
+    return {"envase": f"pack de {m[1]}" if m else cantidad.strip(), "envase_g": g}
+
+
+def gramos_ingrediente(ing: dict, prod: dict | None) -> float | None:
+    """Gramos por ración de un ingrediente: los suyos, los que diga su cantidad o, con su producto, unidades por
+    ración del producto («2 yogures» con yogures de 120 g → 240) o envases («medio paquete» de 225 g → 112,5)."""
+    if ing.get("gramos"):
+        return ing["gramos"]
+    texto = ing.get("cantidad") or ""
+    g = gramos_en(texto)
+    if g or not prod:
+        return g
+    m = NUMERO.match(texto)
+    n = _num(m[1]) if m else 1
+    if prod.get("envase_g") and any(e in clave(texto) for e in ENVASES):
+        return n * prod["envase_g"]
+    return n * prod["racion_g"] if prod.get("racion_g") else None
+
+
+def _plural(palabra: str, n: float) -> str:
+    if round(n) == 1:
+        return palabra
+    return palabra + ("s" if palabra[-1] in "aeiouáéó" else "es")
+
+
+def para_comprar(nombre: str, gramos: float, prod: dict | None) -> str:
+    """«4 × paquete de 225 g · necesitas ~880 g», «4 × pack de 4 · necesitas 13 yogures» o «~880 g»."""
+    necesitas = f"~{gramos / 1000:.1f} kg".replace(".", ",") if gramos >= 1000 else f"~{gramos:.0f} g"
+    if prod and prod.get("racion_g") and prod.get("racion"):
+        m = re.match(r"^\s*1\s+([^\d(]+?)\s*(\(|$)", prod["racion"])
+        if m and not GRAMOS.search(m[1]) and clave(m[1]) not in ("racion", "portion", "serving"):
+            ud = gramos / prod["racion_g"]
+            necesitas = f"{math.ceil(ud - .05):g} {_plural(m[1].strip(), ud)}"
+    if prod and prod.get("envase_g"):
+        n = math.ceil(gramos / prod["envase_g"] - .05)
+        envase = prod.get("envase") or f"envase de {prod['envase_g']:g} g"
+        return f"{n} × {envase} · necesitas {necesitas}"
+    return necesitas
 
 
 def sumar_cantidades(veces: dict[str, float]) -> str:
@@ -403,7 +476,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
             "codigo": codigo, "kcal": v("energy-kcal"), "proteina": v("proteins"), "hidratos": v("carbohydrates"),
             "grasa": v("fat"), "azucares": v("sugars"), "fibra": v("fiber"), "sal": v("salt"),
             "racion_g": float(p["serving_quantity"]) if p.get("serving_quantity") else None,
-            "racion": p.get("serving_size"), "fuente": "openfoodfacts",
+            "racion": p.get("serving_size"), "fuente": "openfoodfacts", **envase_de(p.get("quantity")),
             "categoria": categoria_de(p.get("product_name") or "", p.get("categories_tags"))}}
 
     # --- platos ----------------------------------------------------------------------------------------------------
@@ -532,27 +605,51 @@ def crear_router(bd, fotos: Path) -> APIRouter:
 
     @r.post("/compra/desde-menu/{id}")
     def compra_de_menu(id: int):
-        """Añade a la lista los ingredientes de los platos del menú, agrupados: «pechuga de pollo: 150 g ×4»."""
+        """Añade a la lista lo que hay que comprar para los platos del menú: por producto de la despensa (o por
+        nombre), sumando gramos de toda la semana y redondeando a envases («4 × paquete de 225 g»). Lo que no se
+        sabe pesar va como texto («3 ×2»); lo que no se compra (comprar: false), fuera."""
         with closing(bd()) as c:
             f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
             if not f:
                 raise HTTPException(404, "Ese menú no existe")
             platos = {p["id"]: _fila(p) for p in c.execute("SELECT * FROM platos")}
+            productos = [dict(x) for x in c.execute("SELECT * FROM productos")]
+            por_id = {x["id"]: x for x in productos}
             menu = _fila(f)
+
+            def producto_de(ing):
+                if ing.get("producto_id") in por_id:
+                    return por_id[ing["producto_id"]]
+                k = clave(ing["nombre"])
+                return next((x for x in productos if clave(x["nombre"]) == k), None)
+
             juntos: dict[str, dict] = {}
             for dia in menu["dias"]:
                 for t in dia:
                     p = platos.get(t.get("plato_id"))
                     for ing in (p["ingredientes"] if p else []):
-                        j = juntos.setdefault(clave(ing["nombre"]), {"nombre": ing["nombre"], "veces": {}})
-                        cant = ing.get("cantidad") or "1 ración"
-                        j["veces"][cant] = j["veces"].get(cant, 0) + t.get("raciones", 1)
+                        if ing.get("comprar") is False:
+                            continue
+                        prod = producto_de(ing)
+                        k = f"p{prod['id']}" if prod else clave(ing["nombre"])
+                        j = juntos.setdefault(k, {"nombre": prod["nombre"] if prod else ing["nombre"], "prod": prod,
+                                                  "gramos": 0.0, "veces": {}})
+                        g = gramos_ingrediente(ing, prod)
+                        r = t.get("raciones", 1)
+                        if g:
+                            j["gramos"] += g * r
+                        else:
+                            cant = ing.get("cantidad") or "1 ración"
+                            j["veces"][cant] = j["veces"].get(cant, 0) + r
             pendientes = {clave(a["articulo"]) for a in c.execute("SELECT articulo FROM compra WHERE hecho = 0")}
             nuevos = []
-            for k, j in juntos.items():
-                if k in pendientes:
+            for j in juntos.values():
+                if clave(j["nombre"]) in pendientes:
                     continue
-                cantidad = sumar_cantidades(j["veces"])
+                partes = [para_comprar(j["nombre"], j["gramos"], j["prod"])] if j["gramos"] else []
+                if j["veces"]:
+                    partes.append(sumar_cantidades(j["veces"]))
+                cantidad = " + ".join(partes)
                 c.execute("INSERT INTO compra (articulo, cantidad, origen) VALUES (?, ?, ?)",
                           (j["nombre"], cantidad, f"menú {menu['nombre']}"))
                 nuevos.append({"articulo": j["nombre"], "cantidad": cantidad})
