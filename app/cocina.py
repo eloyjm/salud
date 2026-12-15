@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
     categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
     existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0, aviso_dias REAL NOT NULL DEFAULT 3,
-    ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT);
+    ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT, cesta_auto TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -698,7 +698,9 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     # --- lista de la compra ----------------------------------------------------------------------------------------
     @r.get("/compra")
     def ver_compra():
+        """La lista, con lo que se acaba ya dentro (existencias.ver lo añade)."""
         with closing(bd()) as c:
+            existencias.ver(c, ahora())
             productos = {x["id"]: dict(x) for x in c.execute("SELECT * FROM productos")}
             return [existencias.articulo(f, productos)
                     for f in c.execute("SELECT * FROM compra ORDER BY hecho, articulo")]

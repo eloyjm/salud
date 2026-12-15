@@ -7,6 +7,8 @@
   es perezoso: al leerlas o cambiarlas se descuenta lo transcurrido desde `ultima_actualizacion`.
 - Del menú solo cuentan los ingredientes con `producto_id` y sin `comprar: false` (lo de fuera de casa no gasta).
 - Un producto sin existencias puestas a mano, o sin consumo, está «sin_datos»: no se inventa ni avisa.
+- Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso: `cesta_auto` guarda cuándo, y se borra
+  cuando vuelve a haber (si se quita de la lista, no se vuelve a añadir hasta el próximo aviso).
 """
 import json
 from datetime import date, datetime, time, timedelta
@@ -20,7 +22,14 @@ DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
           "supermercado", "en_cesta", "consumo_extra_semanal", "aviso_dias", "ajuste", "envase", "envase_g",
-          "ultima_actualizacion", "existencias_motivo")
+          "ultima_actualizacion", "existencias_motivo", "cesta_auto")
+
+
+def migrar(c) -> None:
+    """Añade `cesta_auto` a los productos (2026-12-15). Se borra desplegado."""
+    if "cesta_auto" not in {f["name"] for f in c.execute("PRAGMA table_info(productos)")}:
+        c.execute("ALTER TABLE productos ADD COLUMN cesta_auto TEXT")
+        c.commit()
 
 
 # --- unidades ----------------------------------------------------------------------------------------------------
@@ -105,12 +114,25 @@ def _vista(p: dict, gasto_semana: float, en_cesta: bool) -> dict:
 
 
 def ver(c, ahora: datetime) -> list[dict]:
-    """Todos los productos, por nombre, con sus existencias al día."""
+    """Todos los productos, por nombre, con sus existencias al día. Lo que queda poco pasa a la compra."""
     productos = poner_al_dia(c, ahora)
-    c.commit()
     uso = uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), productos)
     cesta = {f[0] for f in c.execute("SELECT producto_id FROM compra WHERE hecho = 0")}
-    return [_vista(p, _gasto(p, uso, DIAS), p["id"] in cesta) for p in productos.values()]
+    vistas = [_vista(p, _gasto(p, uso, DIAS), p["id"] in cesta) for p in productos.values()]
+    for v in vistas:
+        p = productos[v["id"]]
+        if v["estado"] in ("poco", "agotado") and not p["cesta_auto"]:
+            if not v["en_cesta"]:
+                _anadir(c, ahora, p)
+                v["en_cesta"] = True
+            v["cesta_auto"] = p["cesta_auto"] = ahora.isoformat(timespec="seconds")
+        elif v["estado"] in ("ok", "sin_datos") and p["cesta_auto"]:
+            v["cesta_auto"] = p["cesta_auto"] = None
+        else:
+            continue
+        c.execute("UPDATE productos SET cesta_auto = ? WHERE id = ?", (p["cesta_auto"], p["id"]))
+    c.commit()
+    return vistas
 
 
 def ver_uno(c, ahora: datetime, id: int) -> dict:
@@ -166,14 +188,19 @@ def a_la_cesta(c, ahora: datetime, id: int) -> dict:
     fila = c.execute("SELECT * FROM compra WHERE producto_id = ? AND hecho = 0", (id,)).fetchone()
     ya_estaba = fila is not None
     if not ya_estaba:
-        necesita = _gasto(p, uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), {id: p}), DIAS)
-        falta = necesita - (p["existencias_g"] or 0)
-        cantidad = para_comprar(p["nombre"], falta, p) if falta > 0 else f"1 × {p['envase']}" if p["envase"] else None
-        cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
-                        "VALUES (?, ?, 'despensa', ?, ?)", (p["nombre"], cantidad, p["supermercado"], id))
-        fila = c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone()
+        fila = _anadir(c, ahora, p)
     c.commit()
     return {**articulo(fila, {id: p}), "ya_estaba": ya_estaba}
+
+
+def _anadir(c, ahora: datetime, p: dict):
+    """Pone el producto en la compra con lo que falta para los próximos 7 días, en envases (sin commit)."""
+    necesita = _gasto(p, uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), {p["id"]: p}), DIAS)
+    falta = necesita - (p["existencias_g"] or 0)
+    cantidad = para_comprar(p["nombre"], falta, p) if falta > 0 else f"1 × {p['envase']}" if p["envase"] else None
+    cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
+                    "VALUES (?, ?, 'despensa', ?, ?)", (p["nombre"], cantidad, p["supermercado"], p["id"]))
+    return c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone()
 
 
 # --- compra ------------------------------------------------------------------------------------------------------

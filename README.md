@@ -22,6 +22,7 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 Se descuentan solas con el menú de la semana (o la plantilla más reciente si esa semana no tiene), cada toma a su hora, más
 el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y sin `comprar: false`: lo que se come fuera no gasta.
 Hasta que no se indica cuánto queda de un producto, está «sin datos», aunque se compre; tampoco avisa si no tiene consumo.
+Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
 
 ## Cómo está hecho
 
