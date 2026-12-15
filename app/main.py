@@ -31,7 +31,8 @@ ESQUEMA = """
 CREATE TABLE IF NOT EXISTS perfil (id INTEGER PRIMARY KEY CHECK (id = 1), datos TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS comidas (
     id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
-    kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT);
+    kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT,
+    cantidad TEXT);
 CREATE INDEX IF NOT EXISTS comidas_cuando ON comidas (cuando);
 CREATE TABLE IF NOT EXISTS pesos (fecha TEXT PRIMARY KEY, kg REAL NOT NULL, grasa_pct REAL);
 CREATE TABLE IF NOT EXISTS dias (fecha TEXT PRIMARY KEY, entreno INTEGER, pasos INTEGER, kcal_ejercicio REAL,
@@ -46,6 +47,10 @@ def _bd() -> sqlite3.Connection:
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
     return c
+
+
+with closing(_bd()) as _c:
+    cocina.migrar(_c)
 
 
 def _hoy() -> date:
@@ -209,17 +214,17 @@ def cambiar_perfil(cambios: dict):
 def apuntar_comida(comida: Comida):
     with closing(_bd()) as c:
         if comida.producto_id is not None or comida.plato_id is not None:
-            macros, descripcion = cocina.macros_de(c, comida.producto_id, comida.gramos, comida.unidades,
-                                                   comida.plato_id, comida.raciones)
+            macros, descripcion, cantidad = cocina.macros_de(c, comida.producto_id, comida.gramos, comida.unidades,
+                                                             comida.plato_id, comida.raciones)
             descripcion = comida.descripcion or descripcion
         elif comida.descripcion and None not in (comida.kcal, comida.proteina, comida.hidratos, comida.grasa):
-            macros, descripcion = {k: getattr(comida, k) for k in cocina.MACROS}, comida.descripcion
+            macros, descripcion, cantidad = {k: getattr(comida, k) for k in cocina.MACROS}, comida.descripcion, None
         else:
             raise HTTPException(400, "Hace falta descripción y macros, o un producto_id o plato_id")
-        cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota, cantidad) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (_local(comida.cuando), descripcion.strip(), macros["kcal"], macros["proteina"],
-                         macros["hidratos"], macros["grasa"], comida.nota))
+                         macros["hidratos"], macros["grasa"], comida.nota, cantidad))
         c.commit()
         return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (cur.lastrowid,)).fetchone())
 

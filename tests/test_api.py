@@ -146,7 +146,7 @@ def test_despensa_y_comida_con_producto(cliente):
     assert cliente.get("/api/productos?q=leche").json() == []
     c = cliente.post("/api/comidas", json={"producto_id": p["id"], "unidades": 2,
                                            "cuando": "2026-12-14T11:00:00"}).json()
-    assert c["kcal"] == 148.8 and c["proteina"] == 24 and c["descripcion"] == "Yogur proteico natural (Hacendado), 240 g"
+    assert c["kcal"] == 148.8 and c["proteina"] == 24 and (c["descripcion"], c["cantidad"]) == ("Yogur proteico natural (Hacendado)", "240 g")
     c = cliente.post("/api/comidas", json={"producto_id": p["id"], "gramos": 50}).json()
     assert c["kcal"] == 31
     assert cliente.post("/api/comidas", json={"descripcion": "algo"}).status_code == 400
@@ -187,7 +187,7 @@ def test_platos_menu_y_compra(cliente):
                                                                                {"nombre": "pechuga de POLLO",
                                                                                 "cantidad": "150 g"}]}).json()
     c = cliente.post("/api/comidas", json={"plato_id": pasta["id"], "raciones": 1.5}).json()
-    assert c["kcal"] == 1065 and c["descripcion"] == "Pasta con pollo ×1.5"
+    assert c["kcal"] == 1065 and (c["descripcion"], c["cantidad"]) == ("Pasta con pollo", "×1,5")
     menu = {"nombre": "Semana 1", "semana": "2026-12-14", "autor": "jarvis", "dias": [
         [{"momento": "comida", "plato_id": pasta["id"]}, {"momento": "cena", "plato_id": tortilla["id"]}],
         [{"momento": "comida", "plato_id": pasta["id"], "raciones": 2}, {"momento": "cena", "descripcion": "fuera"}]]}
@@ -511,3 +511,26 @@ def test_recetas_disponibles(cliente):
     assert next(x for x in cliente.get("/api/compra").json() if x["id"] == q["id"])["queda"] == 1
     cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True})
     assert faltan()["Burger"] == []
+
+
+def test_cantidad_de_lo_comido(cliente, tmp_path):
+    """Con plato, la cantidad va aparte en su unidad; las comidas de antes la sacan de la descripción."""
+    import sqlite3
+    import app.main
+    p = cliente.post("/api/platos", json={"nombre": "Pasta", "kcal": 500, "proteina": 20, "hidratos": 90, "grasa": 3,
+                                          "porciones": [{"texto": "150 g", "raciones": 1},
+                                                        {"texto": "200 g", "raciones": 1.33}]}).json()
+    c = cliente.post("/api/comidas", json={"plato_id": p["id"], "raciones": 1.33}).json()
+    assert (c["descripcion"], c["cantidad"]) == ("Pasta", "200 g")
+    with sqlite3.connect(tmp_path / "salud.db") as bd:
+        bd.execute("ALTER TABLE comidas DROP COLUMN cantidad")
+        bd.execute("UPDATE comidas SET descripcion = 'Pasta ×1.33'")
+        bd.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa) VALUES "
+                   "('2026-12-15T10:00+01:00', 'Pasta', 1, 1, 1, 1), ('2026-12-15T11:00+01:00', 'Yogur (Dia), 120 g', 1, 1, 1, 1),"
+                   "('2026-12-15T12:00+01:00', '6 lonchas de jamón', 1, 1, 1, 1)")
+    bd.close()
+    for _ in range(2):   # repetible
+        importlib.reload(app.main)
+    filas = TestClient(app.main.app).get("/api/comidas", params={"desde": "2026-01-01"}).json()
+    assert {(x["descripcion"], x["cantidad"]) for x in filas} >= {("Pasta", "200 g"), ("Pasta", "150 g"),
+                                                                 ("Yogur (Dia)", "120 g"), ("6 lonchas de jamón", None)}
