@@ -324,7 +324,7 @@
       <div class="pildoras" id="pildoras"></div>
     </div>
     <div class="tarjeta" id="t-supl"><h2><span>Suplementos <small id="supl-cuenta"></small></span><a class="mas" href="#suplementos">Todos</a></h2><ul class="lista" id="supl"></ul></div>
-    <div class="tarjeta"><h2>Comidas <small id="comidas-cuenta"></small></h2><div id="comidas"></div></div>
+    <h2 class="titulo-plan">Comidas <small id="comidas-cuenta"></small></h2><div id="comidas"></div>
   </section>
 
   <section id="p-entreno" hidden>
@@ -480,15 +480,19 @@ async function pintarHoy() {
     <span class="tit">${esc(x.nombre)}<span class="sub">${[x.dosis, MOMENTO_SUPL[x.momento]].filter(Boolean).map(esc).join(" · ")}</span></span>
     <span class="der">${x.hora ? esc(x.hora) : ""}</span></li>`).join("");
   $("comidas-cuenta").textContent = r.comidas.length ? `${n(r.total.kcal)} kcal` : "";
-  let previo = "", html = "";
+  // Como en el menú: una tarjeta por comida (desayuno, comida…), con lo que suma
+  const grupos = [];
   for (const c of r.comidas) {
     const m = momentoDe(c.cuando.slice(11, 16));
-    if (m !== previo) { html += `${previo ? "</ul>" : ""}<div class="momento">${m}</div><ul class="lista">`; previo = m; }
-    html += `<li data-comida="${c.id}" style="cursor:pointer"><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${n(c.proteina)} · H ${
-      n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`;
+    if (!grupos.length || grupos[grupos.length - 1].m !== m) grupos.push({ m, cs: [] });
+    grupos[grupos.length - 1].cs.push(c);
   }
   window._comidas = r.comidas;
-  $("comidas").innerHTML = html ? html + "</ul>" : `<p class="vacio">Nada apuntado. Cuéntaselo a Jarvis (o mándale una foto del plato) o pulsa <b>+</b> para apuntarlo aquí.</p>`;
+  $("comidas").innerHTML = grupos.length ? grupos.map(({ m, cs }) => `<div class="tarjeta comida-plan"><h3>${m}<span>${
+      n(cs.reduce((t, c) => t + c.kcal, 0))} kcal</span></h3><ul class="lista">${cs.map((c) => `<li data-comida="${c.id}" style="cursor:pointer"><span
+      class="icono">${emojiPlato(c.descripcion)}</span><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${
+      n(c.proteina)} · H ${n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`).join("")}</ul></div>`).join("")
+    : `<div class="tarjeta"><p class="vacio">Nada apuntado. Cuéntaselo a Jarvis (o mándale una foto del plato) o pulsa <b>+</b> para apuntarlo aquí.</p></div>`;
 }
 // Tocar una comida: ver sus macros y borrarla (si se apuntó sin querer)
 $("comidas").addEventListener("click", (e) => {
@@ -566,10 +570,10 @@ const macrosTexto = (p) => `P ${n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.
 const protAlta = (p) => p.proteina >= 15 || (p.kcal > 0 && p.proteina * 4 / p.kcal >= .3);
 const miniMacros = (p) => `<div class="mini-macros"><span style="--c:var(--prot)">${n(p.proteina)} P</span><span style="--c:var(--hc)">${
   n(p.hidratos)} H</span><span style="--c:var(--grasa)">${n(p.grasa)} G</span></div>`;
-const EMOJI_PLATO = [["pollo", "🍗"], ["pasta", "🍝"], ["macarr", "🍝"], ["arroz", "🍚"], ["curry", "🍛"], ["huevo", "🍳"],
-  ["tortilla", "🍳"], ["ensalada", "🥗"], ["pizza", "🍕"], ["hamburg", "🍔"], ["yogur", "🥣"], ["avena", "🥣"], ["tostada", "🍞"],
+const EMOJI_PLATO = [["pizza", "🍕"], ["pollo", "🍗"], ["pasta", "🍝"], ["macarr", "🍝"], ["arroz", "🍚"], ["curry", "🍛"], ["huevo", "🍳"],
+  ["tortilla", "🍳"], ["ensalada", "🥗"], ["hamburg", "🍔"], ["yogur", "🥣"], ["avena", "🥣"], ["tostada", "🍞"],
   ["sandwich", "🥪"], ["bocadillo", "🥪"], ["pescado", "🐟"], ["salmon", "🐟"], ["atun", "🐟"], ["ternera", "🥩"], ["filete", "🥩"],
-  ["batido", "🥤"], ["fruta", "🍎"], ["lenteja", "🍲"], ["garbanzo", "🍲"], ["sopa", "🍲"], ["wrap", "🌯"], ["burrito", "🌯"]];
+  ["batido", "🥤"], ["fruta", "🍎"], ["platano", "🍌"], ["lenteja", "🍲"], ["garbanzo", "🍲"], ["sopa", "🍲"], ["wrap", "🌯"], ["burrito", "🌯"], ["leche", "🥛"], ["jamon", "🍖"]];
 const sinTilde = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const emojiPlato = (nombre) => (EMOJI_PLATO.find(([k]) => sinTilde(nombre).includes(k)) || [, "🍽️"])[1];
 // «1 yogur (120 g)»; Open Food Facts a veces trae «1 portion (120 g)» o «120 g»: entonces «1 ración · 120 g»
