@@ -511,22 +511,3 @@ def test_cantidad_de_lo_comido(cliente):
                                            "proteina": 13, "hidratos": 0, "grasa": 14}).json()
     assert c["cantidad"] == "2 huevos"
     assert cliente.patch(f"/api/comidas/{c['id']}", json={"cantidad": "3 huevos"}).json()["cantidad"] == "3 huevos"
-
-
-def test_migracion_sin_queda(cliente, tmp_path):
-    """Una lista de antes, con `queda`: se quita la columna y lo demás sigue."""
-    import importlib
-    import sqlite3
-
-    from fastapi.testclient import TestClient
-
-    import app.main
-    cliente.post("/api/compra", json={"articulo": "Pan"})
-    with sqlite3.connect(tmp_path / "salud.db") as c:
-        c.execute("ALTER TABLE compra ADD COLUMN queda INTEGER NOT NULL DEFAULT 0")
-    c.close()
-    for _ in range(2):   # repetible
-        importlib.reload(app.main)
-    [a] = TestClient(app.main.app).get("/api/compra").json()
-    assert a["articulo"] == "Pan" and "queda" not in a
-

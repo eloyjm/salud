@@ -284,13 +284,6 @@ def producto_del_articulo(articulo: str, productos: list[dict]) -> int | None:
     return max(hay, key=lambda x: len(palabras(x["nombre"])))["id"] if hay else None
 
 
-def migrar(c) -> None:
-    """Quita `queda` de la compra (2026-12-15: lo que hay en casa lo dicen las existencias). Se borra desplegado."""
-    if "queda" in {f["name"] for f in c.execute("PRAGMA table_info(compra)")}:
-        c.execute("ALTER TABLE compra DROP COLUMN queda")
-        c.commit()
-
-
 def faltan_en(plato: dict, productos: dict[int, dict]) -> list[str]:
     """Los ingredientes del plato que no hay en casa según las existencias: su producto (por producto_id o por el
     nombre) se ha acabado o no llega a una ración. Sin existencias apuntadas no se sabe, y no falta."""
