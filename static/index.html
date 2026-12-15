@@ -674,7 +674,7 @@ async function pintarMenu(el) {
       return `<div class="tarjeta comida-plan"><h3>${MOMENTO[mo]}${kcal ? `<span>${n(kcal)} kcal</span>` : ""}</h3>${suyas.map((t) => { const p = porId[t.plato_id];
       return `<div class="toma" ${p ? `data-plato="${p.id}" data-raciones="${t.raciones}" style="cursor:pointer"` : ""}><span class="emo icono" style="width:44px;height:44px;font-size:22px;border-radius:12px">${
         emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit">${esc(t.plato || t.descripcion)}${
-        p && textoPorcion(p, t.raciones) && (t.raciones !== 1 || (p.porciones || []).length > 1) ? `<span class="porcion">${esc(textoPorcion(p, t.raciones))}</span>` : t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
+        p && textoPorcion(p, t.raciones) ? `<span class="porcion">${esc(textoPorcion(p, t.raciones))}</span>` : t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
         p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span>${
         p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")}</div>`; }).join("")
       : `<div class="tarjeta"><p class="vacio">Nada planeado este día.</p></div>`}
