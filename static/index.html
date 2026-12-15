@@ -291,7 +291,7 @@
 .rejilla-fotos img { width: 100%; aspect-ratio: 1; object-fit: contain; }
 .rejilla-fotos span { font-size: 11px; color: #555; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
 .rejilla-fotos .cargando { opacity: .4; }
-.toma .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
+.toma .porcion, #comidas .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
 #compra h3 { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--texto); margin: 20px 0 6px; }
 #compra h3:first-child { margin-top: 0; }
 #compra details.comprado { margin-top: 18px; }
@@ -490,7 +490,8 @@ async function pintarHoy() {
   window._comidas = r.comidas;
   $("comidas").innerHTML = grupos.length ? grupos.map(({ m, cs }) => `<div class="tarjeta comida-plan"><h3>${m}<span>${
       n(cs.reduce((t, c) => t + c.kcal, 0))} kcal</span></h3><ul class="lista">${cs.map((c) => `<li data-comida="${c.id}" style="cursor:pointer"><span
-      class="icono">${emojiPlato(c.descripcion)}</span><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${
+      class="icono">${emojiPlato(c.descripcion)}</span><span class="tit">${esc(c.descripcion)}${
+      c.cantidad ? `<span class="porcion">${esc(c.cantidad)}</span>` : ""}<span class="sub">${c.cuando.slice(11, 16)} · P ${
       n(c.proteina)} · H ${n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`).join("")}</ul></div>`).join("")
     : `<div class="tarjeta"><p class="vacio">Nada apuntado. Cuéntaselo a Jarvis (o mándale una foto del plato) o pulsa <b>+</b> para apuntarlo aquí.</p></div>`;
 }
@@ -498,7 +499,7 @@ async function pintarHoy() {
 $("comidas").addEventListener("click", (e) => {
   const li = e.target.closest("[data-comida]"); if (!li) return;
   const c = (window._comidas || []).find((x) => x.id == li.dataset.comida); if (!c) return;
-  abrirHoja(`<h2>${esc(c.descripcion)}</h2><p class="vacio" style="margin:4px 0 14px">${mayus(fechaLarga(c.cuando.slice(0, 10)))} · ${
+  abrirHoja(`<h2>${esc(c.descripcion)}</h2><p class="vacio" style="margin:4px 0 14px">${c.cantidad ? `${esc(c.cantidad)} · ` : ""}${mayus(fechaLarga(c.cuando.slice(0, 10)))} · ${
       c.cuando.slice(11, 16)}</p>${cuadros(c)}${c.nota ? `<p class="vacio" style="margin:0 0 12px">${esc(c.nota)}</p>` : ""}
     <p class="vacio" style="margin:0 0 12px">Para cambiar la cantidad, bórrala y apúntala de nuevo, o díselo a Jarvis («eran 200 g, no 150»).</p>
     <button class="boton grande" id="borrar-comida" style="background:var(--grasa)">Borrar esta comida</button>`);

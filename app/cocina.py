@@ -222,14 +222,14 @@ class Probado(BaseModel):
 
 # --- comidas desde la despensa o los platos ----------------------------------------------------------------------
 def macros_de(c, producto_id: int | None, gramos: float | None, unidades: float | None,
-              plato_id: int | None, raciones: float | None) -> tuple[dict, str]:
-    """Macros (y una descripción) de una comida hecha con un producto de la despensa o un plato guardado."""
+              plato_id: int | None, raciones: float | None) -> tuple[dict, str, str | None]:
+    """Macros, descripción y cantidad de una comida hecha con un producto de la despensa o un plato guardado."""
     if plato_id is not None:
         p = c.execute("SELECT * FROM platos WHERE id = ?", (plato_id,)).fetchone()
         if not p:
             raise HTTPException(404, "Ese plato no existe")
         r = raciones or 1
-        return {k: round(p[k] * r, 1) for k in MACROS}, p["nombre"] + (f" ×{r:g}" if r != 1 else "")
+        return {k: round(p[k] * r, 1) for k in MACROS}, p["nombre"], cantidad_plato(json.loads(p["porciones"]), r)
     p = c.execute("SELECT * FROM productos WHERE id = ?", (producto_id,)).fetchone()
     if not p:
         raise HTTPException(404, "Ese producto no está en la despensa")
@@ -238,7 +238,32 @@ def macros_de(c, producto_id: int | None, gramos: float | None, unidades: float 
             raise HTTPException(400, f"«{p['nombre']}» no tiene ración guardada: di los gramos")
         gramos = p["racion_g"] * (unidades or 1)
     nombre = p["nombre"] + (f" ({p['marca']})" if p["marca"] else "")
-    return {k: round(p[k] * gramos / 100, 1) for k in MACROS}, f"{nombre}, {gramos:g} g"
+    return {k: round(p[k] * gramos / 100, 1) for k in MACROS}, nombre, f"{gramos:g} g"
+
+
+def cantidad_plato(porciones: list[dict], raciones: float) -> str:
+    """Lo comido en la unidad del plato («150 g», «2 yogures»); sin porción que encaje, «×1,5» o «1 ración»."""
+    x = next((x for x in porciones if abs(x["raciones"] - raciones) < 0.02), None)
+    return x["texto"] if x else "1 ración" if raciones == 1 else f"×{raciones:g}".replace(".", ",")
+
+
+def migrar(c) -> None:
+    """Añade `cantidad` a las comidas (2026-12-15) y la saca de las que son un plato o un producto guardado
+    («Pasta ×1.5», «Yogur (Hacendado), 240 g»). Se borra desplegado."""
+    if "cantidad" in {f["name"] for f in c.execute("PRAGMA table_info(comidas)")}:
+        return
+    c.execute("ALTER TABLE comidas ADD COLUMN cantidad TEXT")
+    platos = {p["nombre"]: json.loads(p["porciones"]) for p in c.execute("SELECT nombre, porciones FROM platos")}
+    for f in c.execute("SELECT id, descripcion FROM comidas").fetchall():
+        d = f["descripcion"]
+        m = re.fullmatch(r"(.+?)(?: ×(\d+(?:\.\d+)?))?", d)
+        if m and m.group(1) in platos:
+            c.execute("UPDATE comidas SET descripcion = ?, cantidad = ? WHERE id = ?",
+                      (m.group(1), cantidad_plato(platos[m.group(1)], float(m.group(2) or 1)), f["id"]))
+        elif g := re.fullmatch(r"(.+), (\d+(?:\.\d+)?) g", d):
+            c.execute("UPDATE comidas SET descripcion = ?, cantidad = ? WHERE id = ?",
+                      (g.group(1), f"{g.group(2)} g", f["id"]))
+    c.commit()
 
 
 CANTIDAD = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)?\s*$", re.I)
