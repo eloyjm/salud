@@ -3,8 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f3ef" id="color-barra">
+<script>
+  // Tema: «auto» (el del iPhone), «claro» u «oscuro», guardado en este móvil. Aquí, antes de pintar, para que no parpadee.
+  function aplicarTema() {
+    const t = localStorage.getItem("tema") || "auto";
+    const oscuro = t === "oscuro" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.tema = oscuro ? "oscuro" : "claro";
+    document.getElementById("color-barra").content = oscuro ? "#101010" : "#f4f3ef";
+  }
+  aplicarTema();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", aplicarTema);
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Salud">
@@ -19,10 +29,10 @@
     --kcal:#2f7a55; --prot:#3b63b5; --hc:#d0912c; --grasa:#b4505f; --peso:#6553b8; --supl:#2a8a8a;
     --sombra: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.05);
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --fondo:#101010; --tarjeta:#1c1c1e; --texto:#f2f2f4; --suave:#a0a0a7; --tenue:#6a6a70; --linea:#2c2c2e;
+  :root[data-tema=oscuro] {
+    color-scheme: dark; --fondo:#101010; --tarjeta:#1c1c1e; --texto:#f2f2f4; --suave:#a0a0a7; --tenue:#6a6a70; --linea:#2c2c2e;
             --acento:#5cc58f; --acento-suave:#1d3328; --kcal:#5cc58f; --prot:#7ea1f0; --hc:#f0b65a; --grasa:#ea8492;
-            --peso:#ab9df5; --supl:#5cc9c9; --sombra: none; }
+            --peso:#ab9df5; --supl:#5cc9c9; --sombra: none;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--fondo); color: var(--texto);
@@ -171,7 +181,8 @@
   .etq { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--prot) 14%, transparent); color: var(--prot); }
   .cat-proteina { --c: #fde8e4; } .cat-lacteos { --c: #e6f0fb; } .cat-cereales { --c: #fbf0dc; } .cat-fruta_verdura { --c: #e5f4e7; }
   .cat-snacks { --c: #f6e6f2; } .cat-bebidas { --c: #e2f3f5; } .cat-salsas { --c: #fbf5d9; } .cat-otros { --c: #efeeea; }
-  @media (prefers-color-scheme: dark) { .prod .img { background: #f4f4f2; } .prod .img.sin { background: color-mix(in srgb, var(--c) 14%, #1c1c1e); } }
+  [data-tema=oscuro] .prod .img { background: #f4f4f2; }
+  [data-tema=oscuro] .prod .img.sin { background: color-mix(in srgb, var(--c) 14%, #1c1c1e); }
 
   /* recetas */
   .receta { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 16px; background: var(--tarjeta);
@@ -317,6 +328,8 @@
     <div class="tarjeta"><h2>Proteína <small>30 días</small></h2><div id="g-prot"></div></div>
     <div class="tarjeta"><h2>Constancia con los suplementos <small>30 días</small></h2><ul class="lista" id="constancia"></ul></div>
     <div class="tarjeta"><h2>El mes</h2><div class="pildoras" id="periodo" style="margin-top:0"></div></div>
+    <div class="tarjeta"><h2>Aspecto</h2><div class="segmentos" id="seg-tema" style="margin:0">
+      <button data-t="auto">Automático</button><button data-t="claro">Claro</button><button data-t="oscuro">Oscuro</button></div></div>
     <div class="tarjeta enlaces"><a href="#gustos"><span class="icono">😋</span><span class="tit">Gustos y probados<span class="sub">Lo que comes, lo que no y lo nuevo que pruebas</span></span></a>
       <a href="#suplementos"><span class="icono">💊</span><span class="tit">Suplementos<span class="sub">Qué tomas, cuándo y cuánto</span></span></a></div>
   </section>
@@ -762,6 +775,18 @@ $("anadir").addEventListener("submit", async (e) => {
   $("articulo").value = ""; pintarCompra();
 });
 $("limpiar").onclick = async () => { await enviar("/api/compra/limpiar", "POST"); pintarCompra(); };
+
+// --- tema ------------------------------------------------------------------------------------------------------
+function marcarTema() {
+  const t = localStorage.getItem("tema") || "auto";
+  document.querySelectorAll("#seg-tema button").forEach((b) => b.classList.toggle("activo", b.dataset.t === t));
+}
+$("seg-tema").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.t === "auto") localStorage.removeItem("tema"); else localStorage.setItem("tema", b.dataset.t);
+  aplicarTema(); marcarTema();
+});
+marcarTema();
 
 // --- progreso --------------------------------------------------------------------------------------------------
 const W = 680, H = 190, M = { i: 34, d: 8, a: 10, b: 22 };
