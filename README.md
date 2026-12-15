@@ -42,7 +42,8 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   a `datos/fotos/productos`; es una caché fuera de la copia), `POST /api/productos/fotos` (baja las que falten); cada
   producto lleva `categoria` (proteina, lacteos, cereales, fruta_verdura, snacks, bebidas, salsas, otros; si no se
   da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos` (con `tipo`: desayuno, primero, principal, acompanamiento, postre, merienda;
-  si no se da, por el nombre), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
+  si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se
+  ofrecen al apuntarlo, en su unidad), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
   `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>`, `POST /api/compra/limpiar`,
   `POST /api/compra/desde-menu/<id>`; `GET|POST /api/probados` (con valoración pasa a gustos)
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
