@@ -6,7 +6,8 @@
 #   scripts/instalar.sh [URL de GitHub]   (por defecto, la de origin de este repo)
 #
 # Solo hace falta root para dos cosas, que se piden con sudo si no están ya: `loginctl enable-linger` (los servicios de
-# usuario siguen en marcha sin sesión abierta) y `tailscale serve` (https://<servidor>:10003 → 127.0.0.1:8400).
+# usuario siguen en marcha sin sesión abierta) y `tailscale serve` (https://<servidor>:10003 → 127.0.0.1:8400, y también https://<servidor>/salud en el 443,
+# porque el widget del iPhone solo llama al 443; Tailscale quita el /salud al reenviar y la raíz del 443 es finanzas).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 URL="${1:-$(git remote get-url origin)}"
@@ -86,6 +87,11 @@ if tailscale serve status 2>/dev/null | grep -q ":$PUERTO_TAILNET "; then
   echo "    Ya publicado."
 else
   sudo tailscale serve --bg --https=$PUERTO_TAILNET "http://127.0.0.1:$PUERTO"
+fi
+if tailscale serve status 2>/dev/null | grep -q "^|-- /salud "; then
+  echo "    /salud en el 443 ya publicado."
+else
+  sudo tailscale serve --bg --https=443 --set-path /salud "http://127.0.0.1:$PUERTO"
 fi
 nombre=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
 echo "==> Listo: https://$nombre:$PUERTO_TAILNET   ·   Logs: journalctl --user -u salud -u salud-github"
