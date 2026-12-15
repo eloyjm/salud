@@ -403,3 +403,4 @@ def test_compra_unidades():
     mini = {"racion": "3 minipizzas (90 g)", "racion_g": 90, "envase": "caja de 9", "envase_g": 270}
     assert para_comprar("Minipizzas", 225, mini) == "1 × caja de 9 · necesitas 8 minipizzas"
     assert para_comprar("Patata", 600, None) == "~600 g"
+    assert para_comprar("Whey", 210, {"racion": "1 dosificador de 70 ml (30 g)", "racion_g": 30}) == "~210 g"
