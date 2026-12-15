@@ -281,6 +281,9 @@
 .rejilla-fotos span { font-size: 11px; color: #555; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
 .rejilla-fotos .cargando { opacity: .4; }
 .toma .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
+#compra h3 { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--texto); margin: 20px 0 6px; }
+#compra h3:first-child { margin-top: 0; }
+#compra h3 small { font-size: 12px; font-weight: 400; color: var(--suave); }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
 </head>
@@ -326,7 +329,7 @@
   <section id="p-suplementos" hidden><div id="suplementos"></div></section>
 
   <section id="p-compra" hidden>
-    <div class="tarjeta"><ul class="lista" id="compra"></ul>
+    <div class="tarjeta"><div id="compra"></div>
       <form class="anadir" id="anadir"><input id="articulo" placeholder="Leche, 2 bricks" autocomplete="off"
         enterkeyhint="done"><button class="boton">Añadir</button></form>
       <p style="margin:12px 0 0"><button class="boton suave" id="limpiar">Quitar lo comprado</button></p></div>
@@ -842,18 +845,23 @@ async function pintarSuplementos() {
 }
 
 // --- compra ----------------------------------------------------------------------------------------------------
+const SUPERMERCADOS = [["Dia", "Dia"], ["Mercadona", "Mercadona"], [null, "Sin asignar"]];
 async function pintarCompra() {
   const lista = await api("/api/compra");
   const quedan = lista.filter((a) => !a.hecho).length;
   $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : "Todo comprado") : "";
   // «4 × brick de 1 l · necesitas ~3,1 l»: lo que se coge del súper a la derecha; lo que hace falta, debajo
-  $("compra").innerHTML = lista.length ? lista.map((a) => {
+  const fila = (a) => {
     const [coger, necesitas] = (a.cantidad || "").split(" · necesitas ");
     return `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
     <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}</span>
-    <span class="der coger">${esc(coger || "")}</span></li>`; }).join("")
-    : `<li><p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p></li>`;
+    <span class="der coger">${esc(coger || "")}</span></li>`; };
+  $("compra").innerHTML = SUPERMERCADOS.map(([s, titulo]) => {
+    const suyos = lista.filter((a) => a.supermercado === s), faltan = suyos.filter((a) => !a.hecho).length;
+    return suyos.length ? `<h3>${titulo}<small>${faltan ? `${faltan} por comprar` : "Todo comprado"}</small></h3>
+      <ul class="lista">${suyos.map(fila).join("")}</ul>` : ""; }).join("")
+    || `<p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p>`;
 }
 $("compra").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-compra]"); if (!b) return;

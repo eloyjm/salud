@@ -11,6 +11,8 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   porciones son las cantidades que tienen sentido al apuntarlo, en su unidad («4 croquetas» = 0,67 raciones,
   «1 yogur», «½ pizza»): la ración es a lo que van los macros.
 - Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
+- Compra: cada artículo con su supermercado (Dia, Mercadona o ninguno: «Sin asignar»); los que salen de un menú
+  heredan el de su producto de la despensa.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
 import hashlib
@@ -34,17 +36,18 @@ CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, marca TEXT,
     codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
-    categoria TEXT, foto TEXT, envase TEXT, envase_g REAL);
+    categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, semana TEXT, dias TEXT NOT NULL,
     autor TEXT NOT NULL DEFAULT 'eloy');
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
-    hecho INTEGER NOT NULL DEFAULT 0, origen TEXT);
+    hecho INTEGER NOT NULL DEFAULT 0, origen TEXT, supermercado TEXT);
 CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
     valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
 """
+Supermercado = Literal["Dia", "Mercadona"]   # sin él (None), «Sin asignar»
 NIVELES = ("no", "a_veces", "me_gusta")
 DE_VALORACION = {"me_gusta": "me_gusta", "normal": "a_veces", "no": "no"}
 MOMENTOS = ("desayuno", "media_manana", "comida", "merienda", "cena", "picoteo")
@@ -113,6 +116,14 @@ def categoria_de(nombre: str, etiquetas: list[str] | None = None) -> str:
 MACROS = ("kcal", "proteina", "hidratos", "grasa")
 
 
+def migrar(c) -> None:
+    """Añade `supermercado` a las tablas creadas antes del 2026-12-15. Se borra cuando esté desplegado."""
+    for tabla in ("productos", "compra"):
+        if "supermercado" not in {f["name"] for f in c.execute(f"PRAGMA table_info({tabla})")}:
+            c.execute(f"ALTER TABLE {tabla} ADD COLUMN supermercado TEXT")
+    c.commit()
+
+
 def clave(texto: str) -> str:
     """«Cebolla » y «cebolla» son el mismo alimento: minúsculas, sin tildes ni espacios de más."""
     sin = unicodedata.normalize("NFKD", texto.strip().lower())
@@ -145,6 +156,11 @@ class Producto(BaseModel):
                        "otros"] | None = None   # sin ella, se deduce del nombre
     envase: str | None = Field(None, max_length=60)        # cómo se compra: «paquete de 225 g», «pack de 4», «1 l»
     envase_g: float | None = Field(None, gt=0, le=50000)   # cuánto trae (g o ml), para la lista de la compra
+    supermercado: Supermercado | None = None   # dónde se compra; si no se manda al cambiarlo, se conserva
+
+
+class DondeSeCompra(BaseModel):
+    supermercado: Supermercado | None
 
 
 class Ingrediente(BaseModel):
@@ -190,10 +206,13 @@ class Menu(BaseModel):
 class Articulo(BaseModel):
     articulo: str = Field(min_length=1, max_length=120)
     cantidad: str | None = Field(None, max_length=60)
+    supermercado: Supermercado | None = None
 
 
-class Marca(BaseModel):
-    hecho: bool
+class CambioArticulo(BaseModel):
+    """Solo se cambia lo que se manda; supermercado null lo deja «Sin asignar»."""
+    hecho: bool = False
+    supermercado: Supermercado | None = None
 
 
 class Probado(BaseModel):
@@ -454,6 +473,8 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     @r.put("/productos/{id}")
     def cambiar_producto(id: int, p: Producto):
         campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
+        if "supermercado" not in p.model_fields_set:   # p. ej. al volver a leer la etiqueta
+            del campos["supermercado"]
         with closing(bd()) as c:
             if not c.execute(f"UPDATE productos SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
                              (*campos.values(), id)).rowcount:
@@ -464,6 +485,14 @@ def crear_router(bd, fotos: Path) -> APIRouter:
                 _bajar_foto(c, id, p.codigo)
                 f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
             return dict(f)
+
+    @r.patch("/productos/{id}")
+    def asignar_supermercado(id: int, d: DondeSeCompra):
+        with closing(bd()) as c:
+            _producto(c, id)
+            c.execute("UPDATE productos SET supermercado = ? WHERE id = ?", (d.supermercado, id))
+            c.commit()
+            return _producto(c, id)
 
     @r.delete("/productos/{id}")
     def borrar_producto(id: int):
@@ -684,18 +713,22 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     @r.post("/compra", status_code=201)
     def anadir_compra(a: Articulo):
         with closing(bd()) as c:
-            cur = c.execute("INSERT INTO compra (articulo, cantidad, origen) VALUES (?, ?, 'a mano')",
-                            (a.articulo.strip(), a.cantidad))
+            cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado) VALUES (?, ?, 'a mano', ?)",
+                            (a.articulo.strip(), a.cantidad, a.supermercado))
             c.commit()
             return dict(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone())
 
     @r.patch("/compra/{id}")
-    def marcar_compra(id: int, m: Marca):
+    def cambiar_compra(id: int, cambio: CambioArticulo):
+        campos = cambio.model_dump(exclude_unset=True)
+        if not campos:
+            raise HTTPException(400, "Nada que cambiar: manda hecho o supermercado")
         with closing(bd()) as c:
-            if not c.execute("UPDATE compra SET hecho = ? WHERE id = ?", (int(m.hecho), id)).rowcount:
+            if not c.execute(f"UPDATE compra SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
+                             (*campos.values(), id)).rowcount:
                 raise HTTPException(404, "Ese artículo no está en la lista")
             c.commit()
-        return {"id": id, "hecho": m.hecho}
+        return {"id": id, **campos}
 
     @r.delete("/compra/{id}")
     def borrar_compra(id: int):
@@ -716,7 +749,8 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     def compra_de_menu(id: int):
         """Añade a la lista lo que hay que comprar para los platos del menú: por producto de la despensa (o por
         nombre), sumando gramos de toda la semana y redondeando a envases («4 × paquete de 225 g»). Lo que no se
-        sabe pesar va como texto («3 ×2»); lo que no se compra (comprar: false), fuera."""
+        sabe pesar va como texto («3 ×2»); lo que no se compra (comprar: false), fuera. Cada artículo hereda el
+        supermercado de su producto; si ya estaba pendiente sin asignar, también."""
         with closing(bd()) as c:
             f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
             if not f:
@@ -750,18 +784,24 @@ def crear_router(bd, fotos: Path) -> APIRouter:
                         else:
                             cant = ing.get("cantidad") or "1 ración"
                             j["veces"][cant] = j["veces"].get(cant, 0) + r
-            pendientes = {clave(a["articulo"]) for a in c.execute("SELECT articulo FROM compra WHERE hecho = 0")}
+            pendientes: dict[str, list[int]] = {}
+            for a in c.execute("SELECT id, articulo FROM compra WHERE hecho = 0"):
+                pendientes.setdefault(clave(a["articulo"]), []).append(a["id"])
             nuevos = []
             for j in juntos.values():
+                supermercado = j["prod"]["supermercado"] if j["prod"] else None
                 if clave(j["nombre"]) in pendientes:
+                    if supermercado:
+                        c.executemany("UPDATE compra SET supermercado = ? WHERE id = ? AND supermercado IS NULL",
+                                      [(supermercado, i) for i in pendientes[clave(j["nombre"])]])
                     continue
                 partes = [para_comprar(j["nombre"], j["gramos"], j["prod"])] if j["gramos"] else []
                 if j["veces"]:
                     partes.append(sumar_cantidades(j["veces"]))
                 cantidad = " + ".join(partes)
-                c.execute("INSERT INTO compra (articulo, cantidad, origen) VALUES (?, ?, ?)",
-                          (j["nombre"], cantidad, f"menú {menu['nombre']}"))
-                nuevos.append({"articulo": j["nombre"], "cantidad": cantidad})
+                c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado) VALUES (?, ?, ?, ?)",
+                          (j["nombre"], cantidad, f"menú {menu['nombre']}", supermercado))
+                nuevos.append({"articulo": j["nombre"], "cantidad": cantidad, "supermercado": supermercado})
             c.commit()
         return {"anadidos": nuevos, "ya_estaban": len(juntos) - len(nuevos)}
 
