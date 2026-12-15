@@ -49,10 +49,6 @@ def _bd() -> sqlite3.Connection:
     return c
 
 
-with closing(_bd()) as _c:
-    cocina.migrar(_c)
-
-
 def _hoy() -> date:
     return datetime.now(ZONA).date()
 
