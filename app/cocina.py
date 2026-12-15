@@ -21,6 +21,7 @@ import json
 import re
 import time
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -647,6 +648,44 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             totales.append({k: round(v) for k, v in suma.items()})
         m["totales_dia"] = totales
         return m
+
+    @r.get("/menu/hoy")
+    def menu_del_dia(fecha: str | None = None):
+        """Lo planeado para un día (hoy si no se dice), en una sola llamada para el widget del iPhone: cada comida
+        con sus platos, la cantidad, las kcal y la proteína de cada uno, y si ya está apuntado (comida_id, para
+        poder quitarlo). Un plato cuenta como apuntado si ese día hay una comida con su nombre; si sale dos veces
+        (el yogur de la comida y el de la cena), hacen falta dos."""
+        try:
+            dia = date.fromisoformat(fecha) if fecha else ahora().date()
+        except ValueError:
+            raise HTTPException(400, "fecha: AAAA-MM-DD") from None
+        lunes = dia - timedelta(days=dia.weekday())
+        with closing(bd()) as c:
+            f = c.execute("SELECT * FROM menus WHERE semana = ? ORDER BY id LIMIT 1", (lunes.isoformat(),)).fetchone()
+            libres: dict[str, list[int]] = {}
+            for x in c.execute("SELECT id, descripcion FROM comidas WHERE cuando >= ? AND cuando < ? ORDER BY cuando",
+                               (dia.isoformat(), (dia + timedelta(days=1)).isoformat())):
+                libres.setdefault(x["descripcion"].strip().lower(), []).append(x["id"])
+            platos = {p["id"]: dict(p) for p in c.execute("SELECT * FROM platos")}
+        m = _fila(f) if f else None
+        tomas = m["dias"][dia.weekday()] if m and dia.weekday() < len(m["dias"]) else []
+        comidas = []
+        for momento in MOMENTOS:
+            suyas = []
+            for t in (t for t in tomas if t.get("momento") == momento):
+                p, raciones = platos.get(t.get("plato_id")), t.get("raciones") or 1
+                nombre = p["nombre"] if p else t.get("descripcion") or ""
+                ids = libres.get(nombre.strip().lower())
+                suyas.append({"plato_id": p["id"] if p else None, "nombre": nombre, "raciones": raciones,
+                              "cantidad": cantidad_plato(json.loads(p["porciones"] or "[]"), raciones) if p else None,
+                              "kcal": round(p["kcal"] * raciones) if p else None,
+                              "proteina": round(p["proteina"] * raciones) if p else None,
+                              "comida_id": ids.pop(0) if ids else None})
+            if suyas:
+                comidas.append({"momento": momento, "kcal": sum(x["kcal"] or 0 for x in suyas), "platos": suyas})
+        return {"fecha": dia.isoformat(), "menu": m["nombre"] if m else None, "comidas": comidas,
+                "kcal": sum(x["kcal"] for x in comidas),
+                "proteina": sum(p["proteina"] or 0 for x in comidas for p in x["platos"])}
 
     @r.get("/menus")
     def ver_menus(semana: str | None = None):
