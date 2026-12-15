@@ -1,0 +1,223 @@
+"""Existencias de la despensa: cuánto queda de cada producto, cuánto va a durar y qué hay que comprar.
+
+- Se guardan en gramos (o ml); `unidad` (g, ml, ud) es cómo se enseñan y se mandan. Sin elegirla, los productos que se
+  cuentan (yogures, plátanos, panes) van en unidades, salvo lonchas y rebanadas, y el resto en g o ml.
+- Se gastan solas: lo que usa el menú de la semana (o, si esa semana no tiene, la plantilla más reciente) más
+  `consumo_extra_semanal`, por `ajuste`. Cada toma se descuenta a su hora y el extra según pasa el tiempo. El cálculo
+  es perezoso: al leerlas o cambiarlas se descuenta lo transcurrido desde `ultima_actualizacion`.
+- Del menú solo cuentan los ingredientes con `producto_id` y sin `comprar: false` (lo de fuera de casa no gasta).
+- Un producto sin existencias puestas a mano, o sin consumo, está «sin_datos»: no se inventa ni avisa.
+"""
+import json
+from datetime import date, datetime, time, timedelta
+
+from fastapi import HTTPException
+
+from .cantidades import contable, clave, es_liquido, gramos_comprados, gramos_ingrediente, gramos_unidad, para_comprar
+
+COLUMNAS = {"existencias_g": "REAL", "unidad": "TEXT", "consumo_extra_g": "REAL NOT NULL DEFAULT 0",
+            "aviso_dias": "REAL NOT NULL DEFAULT 3", "ajuste": "REAL NOT NULL DEFAULT 1",
+            "ultima_actualizacion": "TEXT", "existencias_motivo": "TEXT"}
+HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
+DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
+URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
+CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
+          "supermercado", "en_cesta", "consumo_extra_semanal", "aviso_dias", "ajuste", "envase", "envase_g",
+          "ultima_actualizacion", "existencias_motivo")
+
+
+def migrar(c) -> None:
+    """Añade las existencias a los productos y `sumado_g` a la compra (2026-12-15). Se borra desplegado."""
+    hay = {f["name"] for f in c.execute("PRAGMA table_info(productos)")}
+    for nombre, tipo in COLUMNAS.items():
+        if nombre not in hay:
+            c.execute(f"ALTER TABLE productos ADD COLUMN {nombre} {tipo}")
+    if "sumado_g" not in {f["name"] for f in c.execute("PRAGMA table_info(compra)")}:
+        c.execute("ALTER TABLE compra ADD COLUMN sumado_g REAL")
+    c.commit()
+
+
+# --- unidades ----------------------------------------------------------------------------------------------------
+def unidad_de(p: dict) -> str:
+    if p["unidad"] and (p["unidad"] != "ud" or gramos_unidad(p)):
+        return p["unidad"]
+    cont = contable(p)
+    if cont and not clave(cont[1]).startswith(("loncha", "rebanada")):
+        return "ud"
+    return "ml" if es_liquido(p) else "g"
+
+
+def factor(p: dict) -> float:
+    """Gramos que hay en una unidad del producto."""
+    return gramos_unidad(p) if unidad_de(p) == "ud" else 1
+
+
+def en_unidad(p: dict, gramos: float | None) -> float | None:
+    return None if gramos is None else round(gramos / factor(p), 2 if unidad_de(p) == "ud" else 1)
+
+
+# --- consumo -----------------------------------------------------------------------------------------------------
+def uso_del_menu(c, desde: datetime, hasta: datetime, productos: dict[int, dict]) -> dict[int, float]:
+    """Gramos de cada producto que el menú gasta en las tomas de después de `desde` y hasta `hasta`."""
+    platos = {f["id"]: json.loads(f["ingredientes"]) for f in c.execute("SELECT id, ingredientes FROM platos")}
+    por_semana, plantilla = {}, []
+    for f in c.execute("SELECT semana, dias FROM menus ORDER BY id"):
+        if f["semana"]:
+            por_semana.setdefault(f["semana"], json.loads(f["dias"]))   # el primero, como en la pantalla del menú
+        else:
+            plantilla = json.loads(f["dias"])
+    uso: dict[int, float] = {}
+    for n in range((hasta.date() - desde.date()).days + 1):
+        dia: date = desde.date() + timedelta(days=n)
+        menu = por_semana.get((dia - timedelta(days=dia.weekday())).isoformat(), plantilla)
+        for t in menu[dia.weekday()] if dia.weekday() < len(menu) else []:
+            if not desde < datetime.combine(dia, time(HORAS[t["momento"]])) <= hasta:
+                continue
+            for ing in platos.get(t.get("plato_id"), []):
+                p = productos.get(ing.get("producto_id"))
+                if p and ing.get("comprar") is not False:
+                    uso[p["id"]] = uso.get(p["id"], 0) + (gramos_ingrediente(ing, p) or 0) * t.get("raciones", 1)
+    return uso
+
+
+def _gasto(p: dict, uso: dict[int, float], dias: float) -> float:
+    return (uso.get(p["id"], 0) + p["consumo_extra_g"] / 7 * dias) * p["ajuste"]
+
+
+def poner_al_dia(c, ahora: datetime) -> dict[int, dict]:
+    """Descuenta lo gastado desde la última vez y devuelve los productos. Abre la transacción de escritura, para que
+    dos peticiones a la vez no se pisen: quien llama hace el commit."""
+    c.execute("BEGIN IMMEDIATE")
+    productos = {f["id"]: dict(f) for f in c.execute("SELECT * FROM productos ORDER BY nombre")}
+    usos: dict[str, dict] = {}
+    for p in productos.values():
+        if p["existencias_g"] is None:
+            continue
+        ultima = p["ultima_actualizacion"]
+        desde = datetime.fromisoformat(ultima)
+        if desde >= ahora:
+            continue
+        if ultima not in usos:
+            usos[ultima] = uso_del_menu(c, desde, ahora, productos)
+        p["existencias_g"] = max(0, p["existencias_g"] - _gasto(p, usos[ultima], (ahora - desde) / timedelta(days=1)))
+        p["ultima_actualizacion"] = ahora.isoformat(timespec="seconds")
+        c.execute("UPDATE productos SET existencias_g = ?, ultima_actualizacion = ? WHERE id = ?",
+                  (p["existencias_g"], p["ultima_actualizacion"], p["id"]))
+    return productos
+
+
+# --- lecturas ----------------------------------------------------------------------------------------------------
+def _vista(p: dict, gasto_semana: float, en_cesta: bool) -> dict:
+    """El producto con sus existencias en su unidad, lo que duran y su estado."""
+    diario, quedan = gasto_semana / DIAS, p["existencias_g"]
+    dias = quedan / diario if diario and quedan is not None else None
+    estado = "sin_datos" if dias is None else "agotado" if dias <= 0 else "poco" if dias <= p["aviso_dias"] else "ok"
+    return {**{k: v for k, v in p.items() if k not in ("existencias_g", "consumo_extra_g")},
+            "existencias": en_unidad(p, quedan), "unidad": unidad_de(p),
+            "consumo_extra_semanal": en_unidad(p, p["consumo_extra_g"]), "consumo_diario": en_unidad(p, diario),
+            "dias_restantes": None if dias is None else round(dias, 1), "estado": estado, "en_cesta": en_cesta}
+
+
+def ver(c, ahora: datetime) -> list[dict]:
+    """Todos los productos, por nombre, con sus existencias al día."""
+    productos = poner_al_dia(c, ahora)
+    c.commit()
+    uso = uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), productos)
+    cesta = {f[0] for f in c.execute("SELECT producto_id FROM compra WHERE hecho = 0")}
+    return [_vista(p, _gasto(p, uso, DIAS), p["id"] in cesta) for p in productos.values()]
+
+
+def ver_uno(c, ahora: datetime, id: int) -> dict:
+    p = next((p for p in ver(c, ahora) if p["id"] == id), None)
+    if not p:
+        raise HTTPException(404, "Ese producto no está en la despensa")
+    return p
+
+
+def por_urgencia(c, ahora: datetime) -> list[dict]:
+    """Solo lo de las existencias, con lo que antes se acaba primero."""
+    filas = sorted(ver(c, ahora), key=lambda p: (URGENCIA[p["estado"]], p["dias_restantes"] or 0))
+    return [{k: p[k] for k in CAMPOS} for p in filas]
+
+
+# --- cambios -----------------------------------------------------------------------------------------------------
+def poner(c, ahora: datetime, id: int, existencias: float | None, delta: float | None, motivo: str | None) -> dict:
+    """Un recuento («quedan 450 g», 0 si se ha acabado) o lo que entra o sale (delta)."""
+    p = poner_al_dia(c, ahora).get(id)
+    if not p:
+        raise HTTPException(404, "Ese producto no está en la despensa")
+    if existencias is None and p["existencias_g"] is None:
+        raise HTTPException(400, "Sin existencias de partida: manda antes cuánto queda (existencias)")
+    gramos = existencias * factor(p) if existencias is not None else max(0, p["existencias_g"] + delta * factor(p))
+    c.execute("UPDATE productos SET existencias_g = ?, ultima_actualizacion = ?, existencias_motivo = ? WHERE id = ?",
+              (gramos, ahora.isoformat(timespec="seconds"), motivo, id))
+    c.commit()
+    return ver_uno(c, ahora, id)
+
+
+def configurar(c, ahora: datetime, id: int, cambios: dict) -> dict:
+    """supermercado, unidad, consumo_extra_semanal (en la unidad del producto), aviso_dias y ajuste: lo que se mande.
+    Lo gastado hasta ahora se descuenta antes, con los valores de antes."""
+    p = poner_al_dia(c, ahora).get(id)
+    if not p:
+        raise HTTPException(404, "Ese producto no está en la despensa")
+    if cambios.get("unidad") == "ud" and not gramos_unidad(p):
+        raise HTTPException(400, f"«{p['nombre']}» no tiene ración guardada: sin ella no se sabe cuánto pesa una unidad")
+    campos = dict(cambios)
+    if "consumo_extra_semanal" in campos:
+        campos["consumo_extra_g"] = campos.pop("consumo_extra_semanal") * factor({**p, **cambios})
+    c.execute(f"UPDATE productos SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?", (*campos.values(), id))
+    c.commit()
+    return ver_uno(c, ahora, id)
+
+
+def a_la_cesta(c, ahora: datetime, id: int) -> dict:
+    """Añade el producto a la compra con lo que falta para los próximos 7 días, en envases. Si ya está pendiente,
+    devuelve ese artículo (`ya_estaba`)."""
+    p = poner_al_dia(c, ahora).get(id)
+    if not p:
+        raise HTTPException(404, "Ese producto no está en la despensa")
+    fila = c.execute("SELECT * FROM compra WHERE producto_id = ? AND hecho = 0", (id,)).fetchone()
+    ya_estaba = fila is not None
+    if not ya_estaba:
+        necesita = _gasto(p, uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), {id: p}), DIAS)
+        falta = necesita - (p["existencias_g"] or 0)
+        cantidad = para_comprar(p["nombre"], falta, p) if falta > 0 else f"1 × {p['envase']}" if p["envase"] else None
+        cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
+                        "VALUES (?, ?, 'despensa', ?, ?)", (p["nombre"], cantidad, p["supermercado"], id))
+        fila = c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone()
+    c.commit()
+    return {**articulo(fila, {id: p}), "ya_estaba": ya_estaba}
+
+
+# --- compra ------------------------------------------------------------------------------------------------------
+def articulo(fila, productos: dict[int, dict]) -> dict:
+    """Un artículo de la compra con lo que sumó a la despensa al comprarlo (`sumado`, en `unidad`). `unidad` es null
+    si su producto no lleva existencias."""
+    d = dict(fila)
+    p = productos.get(d["producto_id"])
+    gramos = d.pop("sumado_g")
+    lleva = p is not None and p["existencias_g"] is not None
+    return {**d, "sumado": en_unidad(p, gramos) if lleva else None, "unidad": unidad_de(p) if lleva else None}
+
+
+def comprado(c, ahora: datetime, id: int, hecho: bool, cantidad: float | None) -> None:
+    """Al marcar un artículo, suma lo comprado a su producto; al desmarcarlo o corregir la cantidad (en la unidad del
+    producto), deshace lo que sumó. Un producto sin existencias de partida sigue sin datos. Sin commit."""
+    productos = poner_al_dia(c, ahora)
+    fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()   # ya dentro de la transacción
+    p = productos.get(fila["producto_id"]) if fila else None
+    if not p or p["existencias_g"] is None:
+        return
+    antes = fila["sumado_g"]
+    if not hecho:
+        suma = None
+    elif cantidad is not None:
+        suma = cantidad * factor(p)
+    else:
+        suma = antes if fila["hecho"] else gramos_comprados(fila["cantidad"], p)
+    if suma == antes:
+        return
+    c.execute("UPDATE productos SET existencias_g = MAX(0, existencias_g + ?), existencias_motivo = 'compra' "
+              "WHERE id = ?", ((suma or 0) - (antes or 0), p["id"]))
+    c.execute("UPDATE compra SET sumado_g = ? WHERE id = ?", (suma, id))

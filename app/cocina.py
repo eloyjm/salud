@@ -6,6 +6,7 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   una comida se apunta con gramos o unidades y las cuentas son exactas. Cada uno con su categoría (de Open Food Facts
   o por el nombre) y, si tiene código de barras, la foto de Open Food Facts guardada en datos/fotos (se baja una vez;
   es una caché: POST /api/productos/fotos la rehace).
+- Existencias: lo que queda de cada producto y lo que dura (app/existencias.py).
 - Platos: comidas de siempre, con macros por ración e ingredientes (para la lista de la compra) y su tipo
   (desayuno, primero, principal, acompañamiento, postre, merienda); si no se da, se deduce del nombre. Sus
   porciones son las cantidades que tienen sentido al apuntarlo, en su unidad («4 croquetas» = 0,67 raciones,
@@ -17,10 +18,8 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
 """
 import hashlib
 import json
-import math
 import re
 import time
-import unicodedata
 from contextlib import closing
 from pathlib import Path
 from typing import Literal
@@ -30,13 +29,18 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from . import existencias
+from .cantidades import clave, envase_de, gramos_ingrediente, para_comprar, sumar_cantidades
+
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NULL, nivel TEXT NOT NULL,
     matiz TEXT, actualizado TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, marca TEXT,
     codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
-    categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT);
+    categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
+    existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0, aviso_dias REAL NOT NULL DEFAULT 3,
+    ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -44,7 +48,7 @@ CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, 
     autor TEXT NOT NULL DEFAULT 'eloy');
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
     hecho INTEGER NOT NULL DEFAULT 0, origen TEXT, supermercado TEXT, producto_id INTEGER,
-    queda INTEGER NOT NULL DEFAULT 0);
+    queda INTEGER NOT NULL DEFAULT 0, sumado_g REAL);
 CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
     valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
 """
@@ -117,13 +121,6 @@ def categoria_de(nombre: str, etiquetas: list[str] | None = None) -> str:
 MACROS = ("kcal", "proteina", "hidratos", "grasa")
 
 
-
-def clave(texto: str) -> str:
-    """«Cebolla » y «cebolla» son el mismo alimento: minúsculas, sin tildes ni espacios de más."""
-    sin = unicodedata.normalize("NFKD", texto.strip().lower())
-    return " ".join("".join(ch for ch in sin if not unicodedata.combining(ch)).split())
-
-
 # --- modelos -----------------------------------------------------------------------------------------------------
 class Gusto(BaseModel):
     alimento: str = Field(min_length=1, max_length=100)
@@ -153,8 +150,20 @@ class Producto(BaseModel):
     supermercado: Supermercado | None = None   # dónde se compra; si no se manda al cambiarlo, se conserva
 
 
-class DondeSeCompra(BaseModel):
-    supermercado: Supermercado | None
+class AjustesProducto(BaseModel):
+    """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea» y unidad null, la que le toque."""
+    supermercado: Supermercado | None = None
+    unidad: Literal["g", "ml", "ud"] | None = None
+    consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
+    aviso_dias: float = Field(3, ge=0, le=60)
+    ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado
+
+
+class Existencias(BaseModel):
+    """Una de las dos, en la unidad del producto."""
+    existencias: float | None = Field(None, ge=0, le=100000)   # lo que queda (0: se ha acabado)
+    delta: float | None = Field(None, ge=-100000, le=100000)   # lo que entra o sale
+    motivo: str | None = Field(None, max_length=200)
 
 
 class Ingrediente(BaseModel):
@@ -209,6 +218,7 @@ class CambioArticulo(BaseModel):
     hecho: bool = False
     supermercado: Supermercado | None = None
     queda: bool = False   # pendiente, pero aún queda algo en casa: no quita la receta de disponibles
+    cantidad_comprada: float | None = Field(None, ge=0, le=100000)   # en la unidad del producto; sin ella, la de la lista
 
 
 class Probado(BaseModel):
@@ -245,113 +255,6 @@ def cantidad_plato(porciones: list[dict], raciones: float) -> str:
     """Lo comido en la unidad del plato («150 g», «2 yogures»); sin porción que encaje, «×1,5» o «1 ración»."""
     x = next((x for x in porciones if abs(x["raciones"] - raciones) < 0.02), None)
     return x["texto"] if x else "1 ración" if raciones == 1 else f"×{raciones:g}".replace(".", ",")
-
-
-
-CANTIDAD = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)?\s*$", re.I)
-A_BASE = {"g": ("g", 1), "kg": ("g", 1000), "ml": ("ml", 1), "l": ("ml", 1000)}
-
-
-GRAMOS = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b", re.I)
-POR_X = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b", re.I)
-A_G = {"g": 1, "kg": 1000, "ml": 1, "cl": 10, "l": 1000}
-NUMERO = re.compile(r"^\s*(\d+(?:[.,]\d+)?|medio|media|un|una|uno)\b", re.I)
-ENVASES = ("paquete", "envase", "brick", "bolsa", "pack", "bote", "lata", "tarrina", "caja", "botella")
-
-
-def _num(x: str) -> float:
-    return {"medio": .5, "media": .5, "un": 1, "una": 1, "uno": 1}.get(x.lower()) or float(x.replace(",", "."))
-
-
-def gramos_en(texto: str | None) -> float | None:
-    """Los gramos (o ml) que dice un texto: «6 lonchas (~90 g)» → 90, «1 l» → 1000, «4 x 120 g» → 480."""
-    if not texto:
-        return None
-    m = POR_X.search(texto)
-    if m:
-        return int(m[1]) * _num(m[2]) * A_G[m[3].lower()]
-    m = GRAMOS.search(texto)
-    return _num(m[1]) * A_G[m[2].lower()] if m else None
-
-
-def envase_de(cantidad: str | None) -> dict:
-    """El envase de Open Food Facts («225 g», «4 x 120 g», «1 L») como {envase, envase_g}."""
-    g = gramos_en(cantidad)
-    if not g:
-        return {}
-    m = POR_X.search(cantidad)
-    return {"envase": f"pack de {m[1]}" if m else cantidad.strip(), "envase_g": g}
-
-
-def gramos_ingrediente(ing: dict, prod: dict | None) -> float | None:
-    """Gramos por ración de un ingrediente: los suyos, los que diga su cantidad o, con su producto, unidades por
-    ración del producto («2 yogures» con yogures de 120 g → 240) o envases («medio paquete» de 225 g → 112,5)."""
-    if ing.get("gramos"):
-        return ing["gramos"]
-    texto = ing.get("cantidad") or ""
-    g = gramos_en(texto)
-    if g or not prod:
-        return g
-    m = NUMERO.match(texto)
-    n = _num(m[1]) if m else 1
-    if prod.get("envase_g") and any(e in clave(texto) for e in ENVASES):
-        return n * prod["envase_g"]
-    return n * prod["racion_g"] if prod.get("racion_g") else None
-
-
-def _plural(palabra: str, n: float) -> str:
-    if round(n) == 1:
-        return palabra
-    return palabra + ("s" if palabra[-1] in "aeiouáéó" else "es")
-
-
-# Raciones que no son una unidad que se cuente al comprar: van en gramos (o litros)
-VAGAS = ("racion", "portion", "serving", "taza", "vaso", "punado", "dosificador", "cucharada", "plato")
-
-
-def para_comprar(nombre: str, gramos: float, prod: dict | None) -> str:
-    """«4 × paquete de 225 g · necesitas 107 lonchas», «4 × pack de 4 · necesitas 13 yogures» o «~880 g»."""
-    liquido = bool(prod and re.search(r"\d\s*(ml|cl|l)\b", prod.get("envase") or "", re.I))   # por el envase: la ración engaña («dosificador de 70 ml (30 g)»)
-    if gramos >= 1000:
-        necesitas = f"~{gramos / 1000:.1f} {'l' if liquido else 'kg'}".replace(".", ",").replace(",0 ", " ")
-    else:
-        necesitas = f"~{gramos:.0f} {'ml' if liquido else 'g'}"
-    if prod and prod.get("racion_g") and prod.get("racion"):
-        m = re.match(r"^\s*(\d+)\s+([^\d(]+?)\s*(\(|$)", prod["racion"])
-        if m and not GRAMOS.search(m[2]) and not any(v in clave(m[2]) for v in VAGAS):
-            ud = gramos / prod["racion_g"] * int(m[1])
-            palabra = m[2].strip()
-            if int(m[1]) > 1 and round(ud) == 1:
-                palabra = re.sub(r"e?s$", "", palabra)
-            elif int(m[1]) == 1:
-                palabra = _plural(palabra, ud)
-            necesitas = f"{math.ceil(ud - .05):g} {palabra}"
-    if prod and prod.get("envase_g"):
-        n = math.ceil(gramos / prod["envase_g"] - .05)
-        envase = prod.get("envase") or f"envase de {prod['envase_g']:g} g"
-        return f"{n} × {envase} · necesitas {necesitas}"
-    return necesitas
-
-
-def sumar_cantidades(veces: dict[str, float]) -> str:
-    """{«150 g»: 9, «1 lata»: 2} → «1350 g + 1 lata ×2». Gramos y mililitros (y números sueltos) se suman; el resto
-    va tal cual con sus veces."""
-    sumas: dict[str, float] = {}
-    otras = []
-    for cant, n in veces.items():
-        m = CANTIDAD.match(cant)
-        if m:
-            unidad, factor = A_BASE.get((m[2] or "").lower(), ("", 1))
-            sumas[unidad] = sumas.get(unidad, 0) + float(m[1].replace(",", ".")) * factor * n
-        else:
-            otras.append(f"{cant} ×{n:g}" if n != 1 else cant)
-    partes = []
-    for unidad, total in sumas.items():
-        if unidad and total >= 1000:
-            partes.append(f"{total / 1000:g} {'kg' if unidad == 'g' else 'l'}".replace(".", ","))
-        else:
-            partes.append(f"{total:g} {unidad}".strip().replace(".", ","))
-    return " + ".join(partes + otras)
 
 
 def _fila(f) -> dict:
@@ -452,7 +355,7 @@ def _guardar_foto(c, fotos: Path, id: int, datos: bytes, ext: str) -> None:
     c.commit()
 
 
-def crear_router(bd, fotos: Path) -> APIRouter:
+def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     r = APIRouter(prefix="/api")
 
     def _bajar_foto(c, id: int, codigo: str | None, url: str | None = None) -> None:
@@ -499,7 +402,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     @r.get("/productos")
     def buscar_productos(q: str | None = None):
         with closing(bd()) as c:
-            filas = [dict(f) for f in c.execute("SELECT * FROM productos ORDER BY nombre")]
+            filas = existencias.ver(c, ahora())
         if q:
             palabras = clave(q).split()
             filas = [f for f in filas if all(p in clave(f"{f['nombre']} {f['marca'] or ''} {f['codigo'] or ''}")
@@ -519,7 +422,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
             c.commit()
             if p.codigo:
                 _bajar_foto(c, cur.lastrowid, p.codigo)
-            return dict(c.execute("SELECT * FROM productos WHERE id = ?", (cur.lastrowid,)).fetchone())
+            return existencias.ver_uno(c, ahora(), cur.lastrowid)
 
     @r.put("/productos/{id}")
     def cambiar_producto(id: int, p: Producto):
@@ -534,16 +437,38 @@ def crear_router(bd, fotos: Path) -> APIRouter:
             f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
             if p.codigo and not f["foto"]:
                 _bajar_foto(c, id, p.codigo)
-                f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
-            return dict(f)
+            return existencias.ver_uno(c, ahora(), id)
 
     @r.patch("/productos/{id}")
-    def asignar_supermercado(id: int, d: DondeSeCompra):
+    def ajustar_producto(id: int, d: AjustesProducto):
+        cambios = d.model_dump(exclude_unset=True)
+        if not cambios:
+            raise HTTPException(400, f"Nada que cambiar: manda {', '.join(AjustesProducto.model_fields)}")
         with closing(bd()) as c:
-            _producto(c, id)
-            c.execute("UPDATE productos SET supermercado = ? WHERE id = ?", (d.supermercado, id))
-            c.commit()
-            return _producto(c, id)
+            return existencias.configurar(c, ahora(), id, cambios)
+
+    @r.put("/productos/{id}/existencias")
+    def poner_existencias(id: int, e: Existencias):
+        if (e.existencias is None) == (e.delta is None):
+            raise HTTPException(400, "Manda existencias (lo que queda) o delta (lo que entra o sale)")
+        with closing(bd()) as c:
+            return existencias.poner(c, ahora(), id, e.existencias, e.delta, e.motivo)
+
+    @r.post("/productos/{id}/cesta")
+    def anadir_a_la_cesta(id: int):
+        with closing(bd()) as c:
+            return existencias.a_la_cesta(c, ahora(), id)
+
+    @r.get("/despensa/existencias")
+    def ver_existencias():
+        with closing(bd()) as c:
+            return existencias.por_urgencia(c, ahora())
+
+    @r.get("/despensa/alertas")
+    def ver_alertas():
+        """Lo que se ha acabado o se acaba antes de su `aviso_dias`."""
+        with closing(bd()) as c:
+            return [p for p in existencias.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")]
 
     @r.delete("/productos/{id}")
     def borrar_producto(id: int):
@@ -567,10 +492,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
         return FileResponse(ruta, headers={"Cache-Control": "public, max-age=604800"})
 
     def _producto(c, id: int) -> dict:
-        f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
-        if not f:
-            raise HTTPException(404, "Ese producto no está en la despensa")
-        return dict(f)
+        return existencias.ver_uno(c, ahora(), id)
 
     @r.get("/productos/{id}/fotos-candidatas")
     def fotos_candidatas(id: int):
@@ -646,9 +568,9 @@ def crear_router(bd, fotos: Path) -> APIRouter:
         """El producto de la despensa con ese código de barras o, si no está, lo que diga Open Food Facts (sin
         guardarlo: se guarda con POST /productos, revisado). Solo sale del servidor el código de barras."""
         with closing(bd()) as c:
-            f = c.execute("SELECT * FROM productos WHERE codigo = ?", (codigo,)).fetchone()
-        if f:
-            return {"en_despensa": True, "producto": dict(f)}
+            f = c.execute("SELECT id FROM productos WHERE codigo = ?", (codigo,)).fetchone()
+            if f:
+                return {"en_despensa": True, "producto": existencias.ver_uno(c, ahora(), f["id"])}
         try:
             p = _off(codigo)
         except httpx.HTTPError as e:
@@ -734,6 +656,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     def guardar_menu(menu: Menu):
         with closing(bd()) as c:
             _comprobar_platos(c, menu)
+            existencias.poner_al_dia(c, ahora())   # lo gastado hasta ahora, con el menú de antes
             cur = c.execute("INSERT INTO menus (nombre, semana, dias, autor) VALUES (?, ?, ?, ?)",
                             (menu.nombre, menu.semana, json.dumps([[t.model_dump() for t in d] for d in menu.dias],
                                                                   ensure_ascii=False), menu.autor))
@@ -744,6 +667,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     def cambiar_menu(id: int, menu: Menu):
         with closing(bd()) as c:
             _comprobar_platos(c, menu)
+            existencias.poner_al_dia(c, ahora())
             if not c.execute("UPDATE menus SET nombre = ?, semana = ?, dias = ?, autor = ? WHERE id = ?",
                              (menu.nombre, menu.semana, json.dumps([[t.model_dump() for t in d] for d in menu.dias],
                                                                    ensure_ascii=False), menu.autor, id)).rowcount:
@@ -754,6 +678,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     @r.delete("/menus/{id}")
     def borrar_menu(id: int):
         with closing(bd()) as c:
+            existencias.poner_al_dia(c, ahora())
             if not c.execute("DELETE FROM menus WHERE id = ?", (id,)).rowcount:
                 raise HTTPException(404, "Ese menú no existe")
             c.commit()
@@ -763,30 +688,45 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     @r.get("/compra")
     def ver_compra():
         with closing(bd()) as c:
-            return [dict(f) for f in c.execute("SELECT * FROM compra ORDER BY hecho, articulo")]
+            productos = {x["id"]: dict(x) for x in c.execute("SELECT * FROM productos")}
+            return [existencias.articulo(f, productos)
+                    for f in c.execute("SELECT * FROM compra ORDER BY hecho, articulo")]
 
     @r.post("/compra", status_code=201)
     def anadir_compra(a: Articulo):
         with closing(bd()) as c:
-            productos = [dict(x) for x in c.execute("SELECT id, nombre FROM productos")]
+            productos = [dict(x) for x in c.execute("SELECT * FROM productos")]
             pid = a.producto_id if a.producto_id in {x["id"] for x in productos} else \
                 producto_del_articulo(a.articulo, productos)
             cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
                             "VALUES (?, ?, 'a mano', ?, ?)", (a.articulo.strip(), a.cantidad, a.supermercado, pid))
             c.commit()
-            return dict(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone())
+            return existencias.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone(),
+                                        {x["id"]: x for x in productos})
 
     @r.patch("/compra/{id}")
     def cambiar_compra(id: int, cambio: CambioArticulo):
+        """Marcarlo suma lo comprado a las existencias de su producto (`cantidad_comprada` o lo que diga la lista);
+        desmarcarlo lo resta. `cantidad_comprada` en uno ya marcado corrige lo sumado."""
         campos = cambio.model_dump(exclude_unset=True)
-        if not campos:
-            raise HTTPException(400, "Nada que cambiar: manda hecho, supermercado o queda")
+        cantidad = campos.pop("cantidad_comprada", None)
+        if not campos and cantidad is None:
+            raise HTTPException(400, "Nada que cambiar: manda hecho, supermercado, queda o cantidad_comprada")
         with closing(bd()) as c:
-            if not c.execute(f"UPDATE compra SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
-                             (*campos.values(), id)).rowcount:
+            fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()
+            if not fila:
                 raise HTTPException(404, "Ese artículo no está en la lista")
+            hecho = campos.get("hecho", bool(fila["hecho"]))
+            if cantidad is not None and not hecho:
+                raise HTTPException(400, "cantidad_comprada es para lo ya comprado (hecho: true)")
+            if "hecho" in campos or cantidad is not None:
+                existencias.comprado(c, ahora(), id, hecho, cantidad)
+            if campos:
+                c.execute(f"UPDATE compra SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
+                          (*campos.values(), id))
             c.commit()
-        return {"id": id, **campos}
+            productos = {x["id"]: dict(x) for x in c.execute("SELECT * FROM productos")}
+            return existencias.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone(), productos)
 
     @r.delete("/compra/{id}")
     def borrar_compra(id: int):

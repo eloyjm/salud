@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina, entrenos, suplementos
+from . import calculos, cocina, entrenos, existencias, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -47,6 +47,15 @@ def _bd() -> sqlite3.Connection:
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
     return c
+
+
+with closing(_bd()) as _c:
+    existencias.migrar(_c)
+
+
+def _ahora() -> datetime:
+    """La hora de Madrid, sin zona (para las existencias)."""
+    return datetime.now(ZONA).replace(tzinfo=None, microsecond=0)
 
 
 def _hoy() -> date:
@@ -293,7 +302,7 @@ def cambiar_dia(fecha: str, dia: Dia):
         return _dia(c, date.fromisoformat(f))
 
 
-app.include_router(cocina.crear_router(lambda: _bd(), DATOS / "fotos"))
+app.include_router(cocina.crear_router(lambda: _bd(), DATOS / "fotos", lambda: _ahora()))
 app.include_router(suplementos.crear_router(lambda: _bd(), _fecha,
                                             lambda c, d: _es_entreno(_perfil(c), _dia(c, d), d)))
 
