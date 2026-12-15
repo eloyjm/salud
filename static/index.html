@@ -273,8 +273,15 @@
 .comida-plan h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--acento); display: flex; justify-content: space-between; }
 .comida-plan h3 span { color: var(--suave); letter-spacing: 0; text-transform: none; font-weight: 500; }
 .comida-plan .toma:last-child { border-bottom: 0; }
-.cambiar-foto { display: flex; gap: 8px; margin: 4px 0 8px; }
-.cambiar-foto .boton { flex: 1; font-size: 14px; padding: 10px; text-align: center; cursor: pointer; }
+.tres-puntos { position: absolute; top: 18px; right: 14px; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--linea);
+  background: var(--tarjeta); color: var(--texto); font-size: 22px; line-height: 1; cursor: pointer; z-index: 2; }
+.hoja .cab { padding-right: 40px; }
+.acciones-prod { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 16px; padding: 4px 14px; margin: 0 0 14px; }
+.acciones-prod > button, .acciones-prod > label, .acciones-prod .fila-super { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 0;
+  border: 0; border-bottom: 1px solid var(--linea); background: none; color: var(--texto); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.acciones-prod .fila-super { flex-wrap: wrap; cursor: default; border-bottom: 0; }
+.acciones-prod .fila-super .rapidas { width: 100%; margin: 4px 0 0; }
+.acciones-prod span { width: 22px; text-align: center; }
 .rejilla-fotos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .rejilla-fotos button { background: #fff; border: 1px solid var(--linea); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
 .rejilla-fotos img { width: 100%; aspect-ratio: 1; object-fit: contain; }
@@ -283,6 +290,9 @@
 .toma .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
 #compra h3 { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--texto); margin: 20px 0 6px; }
 #compra h3:first-child { margin-top: 0; }
+#compra details.comprado { margin-top: 18px; }
+#compra details.comprado summary { font-size: 15px; font-weight: 600; color: var(--suave); cursor: pointer; padding: 6px 0; }
+#compra details.comprado summary small { font-weight: 400; margin-left: 6px; }
 #compra h3 small { font-size: 12px; font-weight: 400; color: var(--suave); }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
@@ -690,12 +700,17 @@ function hojaProducto(p) {
     p.racion_g && { g: p.racion_g * 2, t: `2 × ${n(p.racion_g)} g` }, { g: 100, t: "100 g" }, { g: 50, t: "50 g" }, { g: 200, t: "200 g" }]
     .filter(Boolean).filter((o, i, a) => a.findIndex((x) => x.g === o.g) === i);
   let gramos = opciones[0].g;
-  abrirHoja(`<div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="">`
+  abrirHoja(`<button class="tres-puntos" id="mas-prod" aria-label="Más opciones">⋯</button><div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="">`
       : CATS[p.categoria || "otros"][1]}</div><div><h2>${esc(p.nombre)}</h2><p>${[p.marca, CATS[p.categoria || "otros"][0]].filter(Boolean).map(esc).join(" · ")}</p>
+      <p>🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}</p>
       ${p.racion || p.racion_g ? `<p>Ración: ${esc(racionTxt(p))}</p>` : ""}</div></div>
-    <div class="cambiar-foto"><button class="boton suave" id="buscar-foto">🔎 ${p.foto ? "Cambiar foto" : "Buscar foto"}</button>
-      <label class="boton suave">📷 Hacer foto<input type="file" accept="image/*" id="subir-foto" hidden></label></div>
-    <div id="candidatas"></div>
+    <div class="acciones-prod" id="acciones-prod" hidden>
+      <button id="buscar-foto"><span>🔎</span>${p.foto ? "Cambiar foto (buscar en internet)" : "Buscar foto en internet"}</button>
+      <label><span>📷</span>Hacer foto<input type="file" accept="image/*" id="subir-foto" hidden></label>
+      <div class="fila-super"><span>🛒</span>Se compra en
+        <div class="rapidas" id="super-prod">${SUPERMERCADOS.map(([s, t]) => `<button data-s="${s || ""}" class="${(p.supermercado || null) === s ? "activo" : ""}">${esc(t)}</button>`).join("")}</div></div>
+      <div id="candidatas"></div>
+    </div>
     <h3>Por 100 g</h3>${cuadros(p)}
     ${[p.azucares != null && `Azúcares ${d1(p.azucares)} g`, p.fibra != null && `Fibra ${d1(p.fibra)} g`, p.sal != null && `Sal ${d1(p.sal)} g`]
       .filter(Boolean).length ? `<div class="pildoras" style="margin:-4px 0 12px">${[p.azucares != null && `Azúcares <b>${d1(p.azucares)} g</b>`,
@@ -710,6 +725,14 @@ function hojaProducto(p) {
     document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", x === b)); total(); };
   $("gramos").oninput = (e) => { gramos = +e.target.value || 0; document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", +x.dataset.g === gramos)); total(); };
   $("apuntar-prod").onclick = () => gramos > 0 && apuntar({ producto_id: p.id, gramos });
+  $("mas-prod").onclick = () => { $("acciones-prod").hidden = !$("acciones-prod").hidden; };
+  $("super-prod").onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const q = await enviar(`/api/productos/${p.id}`, "PATCH", { supermercado: b.dataset.s || null }).catch(() => null);
+    if (!q) return avisar("No se ha podido cambiar");
+    Object.assign(p, q); avisar(`Se compra en ${b.textContent}`); hojaProducto(p);
+    if (!$("p-cocina").hidden) pintarCocina();
+  };
   // Foto: de Open Food Facts (buscando por nombre y marca) o hecha con el móvil
   const conFoto = () => { avisar("Foto guardada"); cerrarHoja(); if (!$("p-cocina").hidden) pintarCocina(); };
   $("buscar-foto").onclick = async () => {
@@ -857,10 +880,13 @@ async function pintarCompra() {
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
     <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}</span>
     <span class="der coger">${esc(coger || "")}</span></li>`; };
-  $("compra").innerHTML = SUPERMERCADOS.map(([s, titulo]) => {
-    const suyos = lista.filter((a) => a.supermercado === s), faltan = suyos.filter((a) => !a.hecho).length;
-    return suyos.length ? `<h3>${titulo}<small>${faltan ? `${faltan} por comprar` : "Todo comprado"}</small></h3>
-      <ul class="lista">${suyos.map(fila).join("")}</ul>` : ""; }).join("")
+  // Arriba lo que falta, por supermercado; lo comprado, todo junto al final
+  const pendientes = SUPERMERCADOS.map(([s, titulo]) => {
+    const faltan = lista.filter((a) => a.supermercado === s && !a.hecho);
+    return faltan.length ? `<h3>${titulo}<small>${faltan.length} por comprar</small></h3><ul class="lista">${faltan.map(fila).join("")}</ul>` : ""; }).join("");
+  const comprado = lista.filter((a) => a.hecho);
+  $("compra").innerHTML = (lista.length ? (pendientes || `<p class="vacio">✅ Todo comprado</p>`) + (comprado.length
+    ? `<details class="comprado"><summary>Ya comprado <small>${comprado.length}</small></summary><ul class="lista">${comprado.map(fila).join("")}</ul></details>` : "") : "")
     || `<p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p>`;
 }
 $("compra").addEventListener("click", async (e) => {
