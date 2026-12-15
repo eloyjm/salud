@@ -268,6 +268,7 @@
                 color: var(--tenue); text-decoration: none; font-size: 10.5px; font-weight: 600; }
   nav.abajo a svg { width: 25px; height: 25px; }
   nav.abajo a.activa { color: var(--acento); }
+.toma .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
 </head>
@@ -593,7 +594,7 @@ function pintarRejilla() {
 }
 $("cocina").addEventListener("click", (e) => {
   const pr = e.target.closest("[data-prod]"); if (pr) return hojaProducto((window._productos || []).find((p) => p.id == pr.dataset.prod));
-  const pl = e.target.closest("[data-plato]"); if (pl) return hojaPlato((window._platos || []).find((p) => p.id == pl.dataset.plato));
+  const pl = e.target.closest("[data-plato]"); if (pl) return hojaPlato((window._platos || []).find((p) => p.id == pl.dataset.plato), +pl.dataset.raciones || null);
   const d = e.target.closest("[data-dia]"); if (d) { diaMenu = +d.dataset.dia; pintarCocina(); }
   const c = e.target.closest("[data-a-compra]"); if (c) return pasarACompra(+c.dataset.aCompra);
 });
@@ -620,9 +621,9 @@ async function pintarMenu(el) {
       <div class="pildoras"><span class="pildora">Planeado</span><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
         r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>` : ""}</div></div>
     <div class="tarjeta"><h2>Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>¿Lo has comido? Toca +</small></h2>${tomas.length ? tomas.map((t) => { const p = porId[t.plato_id];
-      return `<div class="toma" ${p ? `data-plato="${p.id}" style="cursor:pointer"` : ""}><span class="emo icono" style="width:44px;height:44px;font-size:22px;border-radius:12px">${
+      return `<div class="toma" ${p ? `data-plato="${p.id}" data-raciones="${t.raciones}" style="cursor:pointer"` : ""}><span class="emo icono" style="width:44px;height:44px;font-size:22px;border-radius:12px">${
         emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit"><small>${MOMENTO[t.momento]}</small>${esc(t.plato || t.descripcion)}${
-        t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
+        p && textoPorcion(p, t.raciones) && (t.raciones !== 1 || (p.porciones || []).length > 1) ? `<span class="porcion">${esc(textoPorcion(p, t.raciones))}</span>` : t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
         p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span>${
         p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")
       : `<p class="vacio">Nada planeado este día.</p>`}</div>
@@ -688,11 +689,20 @@ function hojaProducto(p) {
   $("apuntar-prod").onclick = () => gramos > 0 && apuntar({ producto_id: p.id, gramos });
 }
 
-function hojaPlato(p) {
+// La porción de un plato que corresponde a unas raciones («200 g» para 1,33 de la pasta); si no hay, «×1,3»
+function textoPorcion(p, raciones) {
+  const x = p && (p.porciones || []).find((x) => Math.abs(x.raciones - raciones) < 0.02);
+  return x ? x.texto : raciones !== 1 ? `×${d1(raciones)}` : "";
+}
+function hojaPlato(p, planeadas) {
   if (!p) return;
   // Las cantidades de esa receta en su unidad («4 croquetas», «1 yogur», «½ pizza»); sin ellas, la ración
-  const porciones = p.porciones && p.porciones.length ? p.porciones : [{ texto: "1 ración", raciones: 1 }];
-  let elegida = porciones.findIndex((x) => x.raciones === 1); if (elegida < 0) elegida = 0;
+  const porciones = p.porciones && p.porciones.length ? [...p.porciones] : [{ texto: "1 ración", raciones: 1 }];
+  // Desde el menú, la cantidad planeada ya elegida (y añadida si no es una de sus porciones)
+  if (planeadas && !porciones.some((x) => Math.abs(x.raciones - planeadas) < 0.02))
+    porciones.push({ texto: `${d1(planeadas)} raciones`, raciones: planeadas });
+  const objetivo = planeadas || 1;
+  let elegida = porciones.findIndex((x) => Math.abs(x.raciones - objetivo) < 0.02); if (elegida < 0) elegida = 0;
   let raciones = porciones[elegida].raciones;
   abrirHoja(`<div class="cab"><div class="foto sin" style="--c:var(--acento-suave)">${emojiPlato(p.nombre)}</div><div><h2>${esc(p.nombre)}</h2>
       <p>${TIPOS[p.tipo || "principal"][2]}</p></div></div>
