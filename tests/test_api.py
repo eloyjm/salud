@@ -12,6 +12,10 @@ PERFIL = {"nacimiento": "1993-05-10", "sexo": "hombre", "altura_cm": 180, "activ
 
 @pytest.fixture
 def cliente(tmp_path, monkeypatch):
+    import httpx
+    from app import cocina
+    # nunca a internet: Open Food Facts no tiene nada salvo que un test diga otra cosa
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(lambda req: httpx.Response(404, json={})))
     monkeypatch.setenv("SALUD_DATOS", str(tmp_path))
     import app.main
     importlib.reload(app.main)
@@ -283,3 +287,54 @@ def test_entrenos_de_opengym(cliente, monkeypatch):
     cliente.patch("/api/perfil", json={**PERFIL, "dias_entreno": []})
     assert cliente.get(f"/api/resumen?fecha={ayer}").json()["entreno"] is True
     assert cliente.get(f"/api/resumen?fecha={(hoy - timedelta(days=2)).isoformat()}").json()["entreno"] is False
+
+
+def test_categoria_y_foto_de_open_food_facts(cliente, monkeypatch, tmp_path):
+    import httpx
+    from app import cocina
+    JPG = b"\xff\xd8\xff\xe0foto"
+    pedidas = []
+
+    def off(req):
+        pedidas.append(str(req.url))
+        if req.url.host == "world.openfoodfacts.org":
+            return httpx.Response(200, json={"product": {
+                "product_name": "Skyr natural", "categories_tags": ["en:dairies", "en:yogurts"],
+                "image_front_url": "https://images.openfoodfacts.org/images/products/848/000/012/3456/front_es.4.400.jpg",
+                "nutriments": {"energy-kcal_100g": 60, "proteins_100g": 10, "carbohydrates_100g": 4, "fat_100g": 0.2}}})
+        return httpx.Response(200, content=JPG, headers={"content-type": "image/jpeg"})
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(off))
+    assert cliente.get("/api/productos/codigo/8480000123456").json()["producto"]["categoria"] == "lacteos"
+    p = cliente.post("/api/productos", json=YOGUR).json()
+    assert p["categoria"] == "lacteos" and p["foto"] == f"{p['id']}.jpg"
+    r = cliente.get(f"/api/productos/{p['id']}/foto")
+    assert r.status_code == 200 and r.content == JPG
+    # sin código de barras: sin foto, y la categoría por el nombre
+    q = cliente.post("/api/productos", json={"nombre": "Pechuga de pollo", "kcal": 110, "proteina": 23,
+                                             "hidratos": 0, "grasa": 1.5, "fuente": "estimado"}).json()
+    assert q["categoria"] == "proteina" and q["foto"] is None
+    assert cliente.get(f"/api/productos/{q['id']}/foto").status_code == 404
+    # una URL de foto que no es de Open Food Facts no se baja
+    pedidas.clear()
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(lambda req: (pedidas.append(str(req.url)), httpx.Response(
+        200, json={"product": {"product_name": "x", "image_front_url": "https://malo.example/x.jpg"}}))[1]))
+    z = cliente.post("/api/productos", json={**YOGUR, "codigo": "8480000999999", "nombre": "Otro"}).json()
+    assert z["foto"] is None and not any("malo.example" in u for u in pedidas)
+    # borrar quita la foto; rehacer la vuelve a bajar
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(off))
+    ruta = tmp_path / "fotos" / "productos" / p["foto"]
+    ruta.unlink()
+    assert cliente.post("/api/productos/fotos").json() == {"con_foto": 2, "productos": 2} and ruta.is_file()
+    cliente.delete(f"/api/productos/{p['id']}")
+    assert not ruta.exists()
+
+
+def test_categoria_por_nombre():
+    from app.cocina import categoria_de
+    assert categoria_de("Atún en aceite de oliva") == "proteina"
+    assert categoria_de("Pan de molde integral") == "cereales"
+    assert categoria_de("Plátanos de Canarias") == "fruta_verdura"
+    assert categoria_de("Cosa rara") == "otros"
+    assert categoria_de("Skyr natural", ["en:desserts", "en:dairy-desserts"]) == "lacteos"
+    assert categoria_de("Nutella", ["en:spreads", "en:sweet-spreads", "en:cocoa-and-hazelnuts-spreads"]) == "snacks"
+    assert categoria_de("Huevos camperos") == "proteina"

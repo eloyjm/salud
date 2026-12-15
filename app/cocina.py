@@ -3,7 +3,9 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
 
 - Gustos: un alimento por fila con su nivel (no, a_veces, me_gusta) y un matiz («solo si no se nota»).
 - Despensa: productos con macros por 100 g y su ración (de la etiqueta, de Open Food Facts o estimados). Con ellos,
-  una comida se apunta con gramos o unidades y las cuentas son exactas.
+  una comida se apunta con gramos o unidades y las cuentas son exactas. Cada uno con su categoría (de Open Food Facts
+  o por el nombre) y, si tiene código de barras, la foto de Open Food Facts guardada en datos/fotos (se baja una vez;
+  es una caché: POST /api/productos/fotos la rehace).
 - Platos: comidas de siempre, con macros por ración e ingredientes (para la lista de la compra).
 - Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
@@ -12,10 +14,12 @@ import json
 import re
 import unicodedata
 from contextlib import closing
+from pathlib import Path
 from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 ESQUEMA = """
@@ -23,7 +27,8 @@ CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NUL
     matiz TEXT, actualizado TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, marca TEXT,
     codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
-    azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT);
+    azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
+    categoria TEXT, foto TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT);
@@ -39,6 +44,40 @@ DE_VALORACION = {"me_gusta": "me_gusta", "normal": "a_veces", "no": "no"}
 MOMENTOS = ("desayuno", "media_manana", "comida", "merienda", "cena", "picoteo")
 TRANSPORTE_OFF = None   # los tests ponen aquí un httpx.MockTransport
 OFF = "https://world.openfoodfacts.org/api/v2/product/{codigo}.json"
+OFF_CAMPOS = "product_name,brands,nutriments,serving_size,serving_quantity,image_front_url,categories_tags"
+FOTOS_OFF = re.compile(r"^https://images\.openfoodfacts\.org/[\w./-]+\.(jpg|jpeg|png|webp)$")
+CATEGORIAS = ("proteina", "lacteos", "cereales", "fruta_verdura", "snacks", "bebidas", "salsas", "otros")
+# Por las categorías de Open Food Facts (en:…) y, si no hay, por palabras del nombre. La primera que encaje.
+_POR_OFF = [("bebidas", ("beverages", "waters", "drinks", "sodas")), ("lacteos", ("dair", "milk", "yogurt", "cheese")),
+            ("proteina", ("meats", "fishes", "seafood", "eggs", "legumes", "poultries", "tofu")),
+            ("snacks", ("snack", "sweet", "chocolate", "biscuit", "confectioner", "dessert", "cocoa")),
+            ("cereales", ("cereals", "breads", "pastas", "rices", "breakfast-cereals")),
+            ("fruta_verdura", ("fruits", "vegetables", "plant-based-foods-and-beverages")),
+            ("salsas", ("sauces", "condiments", "fats", "oils", "spreads"))]
+_POR_NOMBRE = [("bebidas", "agua refresco zumo cerveza bebida cafe te isotonica"),
+               ("lacteos", "leche yogur yogurt queso kefir skyr cuajada nata requeson batido"),
+               ("proteina", "pollo pavo ternera cerdo jamon lomo atun salmon merluza huevo claras gamba proteina whey "
+                            "garbanzo lenteja alubia tofu seitan bacalao sardina caballa"),
+               ("snacks", "chocolate galleta barrita patatas fritas snack chuche helado bolleria crema cacahuete"),
+               ("cereales", "pan arroz pasta macarron espagueti avena cereal tortita harina quinoa cuscus wrap tortilla"),
+               ("fruta_verdura", "platano manzana fruta verdura ensalada tomate lechuga espinaca brocoli patata "
+                                 "zanahoria pimiento cebolla naranja fresa arandano aguacate"),
+               ("salsas", "salsa aceite mayonesa ketchup mostaza tomate frito vinagre")]
+
+
+def categoria_de(nombre: str, etiquetas: list[str] | None = None) -> str:
+    """Primero el nombre (en español, lo que mejor dice qué es: «skyr» es un lácteo aunque Open Food Facts lo tenga
+    entre los postres) y, si no dice nada, las categorías de Open Food Facts."""
+    palabras = clave(nombre).split()
+    for cat, claves in _POR_NOMBRE:
+        if any(p in claves.split() or p.rstrip("s") in claves.split() or p.rstrip("es") in claves.split()
+               for p in palabras):
+            return cat
+    etiquetas = [e.split(":", 1)[-1] for e in (etiquetas or [])]
+    for cat, claves in _POR_OFF:
+        if any(k in e for e in etiquetas for k in claves):
+            return cat
+    return "otros"
 MACROS = ("kcal", "proteina", "hidratos", "grasa")
 
 
@@ -70,6 +109,8 @@ class Producto(BaseModel):
     racion: str | None = Field(None, max_length=100)   # «1 yogur», «2 rebanadas»
     fuente: Literal["etiqueta", "openfoodfacts", "estimado"] = "etiqueta"
     nota: str | None = Field(None, max_length=300)
+    categoria: Literal["proteina", "lacteos", "cereales", "fruta_verdura", "snacks", "bebidas", "salsas",
+                       "otros"] | None = None   # sin ella, se deduce del nombre
 
 
 class Ingrediente(BaseModel):
@@ -175,8 +216,37 @@ def _fila(f) -> dict:
     return d
 
 
-def crear_router(bd) -> APIRouter:
+def _off(codigo: str) -> dict | None:
+    """El producto de Open Food Facts con ese código (solo sale del servidor el código), o None."""
+    with httpx.Client(timeout=10, transport=TRANSPORTE_OFF, headers={"User-Agent": "salud-casero/1.0"}) as cli:
+        resp = cli.get(OFF.format(codigo=codigo), params={"fields": OFF_CAMPOS})
+    datos = resp.json() if resp.status_code == 200 else {}
+    return datos.get("product") or None
+
+
+def crear_router(bd, fotos: Path) -> APIRouter:
     r = APIRouter(prefix="/api")
+
+    def _bajar_foto(c, id: int, codigo: str | None, url: str | None = None) -> None:
+        """Baja la foto de Open Food Facts a datos/fotos/productos/<id>.<ext>. Si falla, el producto sigue sin foto."""
+        try:
+            if not url and codigo:
+                url = (_off(codigo) or {}).get("image_front_url")
+            if not url or not FOTOS_OFF.match(url):
+                return
+            with httpx.Client(timeout=15, transport=TRANSPORTE_OFF, follow_redirects=False) as cli:
+                resp = cli.get(url)
+            if resp.status_code != 200 or not resp.headers.get("content-type", "").startswith("image/") \
+                    or len(resp.content) > 3_000_000:
+                return
+        except httpx.HTTPError:
+            return
+        destino = fotos / "productos"
+        destino.mkdir(parents=True, exist_ok=True)
+        nombre = f"{id}.{url.rsplit('.', 1)[-1]}"
+        (destino / nombre).write_bytes(resp.content)
+        c.execute("UPDATE productos SET foto = ? WHERE id = ?", (nombre, id))
+        c.commit()
 
     # --- gustos ----------------------------------------------------------------------------------------------------
     @r.get("/gustos")
@@ -220,29 +290,59 @@ def crear_router(bd) -> APIRouter:
                 previo = c.execute("SELECT id FROM productos WHERE codigo = ?", (p.codigo,)).fetchone()
                 if previo:   # el mismo código de barras: se actualiza
                     return cambiar_producto(previo["id"], p)
-            campos = p.model_dump()
+            campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
             cur = c.execute(f"INSERT INTO productos ({', '.join(campos)}) VALUES ({', '.join('?' * len(campos))})",
                             tuple(campos.values()))
             c.commit()
+            if p.codigo:
+                _bajar_foto(c, cur.lastrowid, p.codigo)
             return dict(c.execute("SELECT * FROM productos WHERE id = ?", (cur.lastrowid,)).fetchone())
 
     @r.put("/productos/{id}")
     def cambiar_producto(id: int, p: Producto):
-        campos = p.model_dump()
+        campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
         with closing(bd()) as c:
             if not c.execute(f"UPDATE productos SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
                              (*campos.values(), id)).rowcount:
                 raise HTTPException(404, "Ese producto no está en la despensa")
             c.commit()
-            return dict(c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone())
+            f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
+            if p.codigo and not f["foto"]:
+                _bajar_foto(c, id, p.codigo)
+                f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
+            return dict(f)
 
     @r.delete("/productos/{id}")
     def borrar_producto(id: int):
         with closing(bd()) as c:
-            if not c.execute("DELETE FROM productos WHERE id = ?", (id,)).rowcount:
+            f = c.execute("SELECT foto FROM productos WHERE id = ?", (id,)).fetchone()
+            if not f:
                 raise HTTPException(404, "Ese producto no está en la despensa")
+            c.execute("DELETE FROM productos WHERE id = ?", (id,))
             c.commit()
+        if f["foto"]:
+            (fotos / "productos" / f["foto"]).unlink(missing_ok=True)
         return Response(status_code=204)
+
+    @r.get("/productos/{id}/foto")
+    def foto_producto(id: int):
+        with closing(bd()) as c:
+            f = c.execute("SELECT foto FROM productos WHERE id = ?", (id,)).fetchone()
+        ruta = fotos / "productos" / f["foto"] if f and f["foto"] else None
+        if not ruta or not ruta.is_file():
+            raise HTTPException(404, "Sin foto")
+        return FileResponse(ruta, headers={"Cache-Control": "public, max-age=604800"})
+
+    @r.post("/productos/fotos")
+    def rehacer_fotos():
+        """Baja las fotos que faltan (productos con código de barras sin foto, o cuya foto se ha perdido)."""
+        with closing(bd()) as c:
+            filas = [dict(f) for f in c.execute("SELECT id, codigo, foto FROM productos WHERE codigo IS NOT NULL")]
+            for f in filas:
+                if not f["foto"] or not (fotos / "productos" / f["foto"]).is_file():
+                    _bajar_foto(c, f["id"], f["codigo"])
+            return {"con_foto": c.execute("SELECT COUNT(*) FROM productos WHERE foto IS NOT NULL").fetchone()[0],
+                    "productos": len(filas)}
 
     @r.get("/productos/codigo/{codigo}")
     def por_codigo(codigo: str):
@@ -253,16 +353,12 @@ def crear_router(bd) -> APIRouter:
         if f:
             return {"en_despensa": True, "producto": dict(f)}
         try:
-            with httpx.Client(timeout=10, transport=TRANSPORTE_OFF,
-                              headers={"User-Agent": "salud-casero/1.0"}) as cli:
-                resp = cli.get(OFF.format(codigo=codigo), params={"fields": "product_name,brands,nutriments,"
-                                                                             "serving_size,serving_quantity"})
+            p = _off(codigo)
         except httpx.HTTPError as e:
             raise HTTPException(502, f"Open Food Facts no responde ({type(e).__name__})")
-        datos = resp.json() if resp.status_code == 200 else {}
-        if not datos.get("product"):
+        if not p:
             raise HTTPException(404, "Ese código no está en Open Food Facts: hace falta la foto de la etiqueta")
-        p, n = datos["product"], datos["product"].get("nutriments") or {}
+        n = p.get("nutriments") or {}
 
         def v(k):
             x = n.get(f"{k}_100g")
@@ -272,7 +368,8 @@ def crear_router(bd) -> APIRouter:
             "codigo": codigo, "kcal": v("energy-kcal"), "proteina": v("proteins"), "hidratos": v("carbohydrates"),
             "grasa": v("fat"), "azucares": v("sugars"), "fibra": v("fiber"), "sal": v("salt"),
             "racion_g": float(p["serving_quantity"]) if p.get("serving_quantity") else None,
-            "racion": p.get("serving_size"), "fuente": "openfoodfacts"}}
+            "racion": p.get("serving_size"), "fuente": "openfoodfacts",
+            "categoria": categoria_de(p.get("product_name") or "", p.get("categories_tags"))}}
 
     # --- platos ----------------------------------------------------------------------------------------------------
     @r.get("/platos")
