@@ -59,20 +59,21 @@ _POR_NOMBRE = [("bebidas", "agua refresco zumo cerveza bebida cafe te isotonica"
                ("proteina", "pollo pavo ternera cerdo jamon lomo atun salmon merluza huevo claras gamba proteina whey "
                             "garbanzo lenteja alubia tofu seitan bacalao sardina caballa"),
                ("snacks", "chocolate galleta barrita patatas fritas snack chuche helado bolleria crema cacahuete"),
-               ("cereales", "pan arroz pasta macarron espagueti avena cereal tortita harina quinoa cuscus wrap tortilla"),
+               ("cereales", "pan arroz pasta macarron espagueti avena cereal tortita harina quinoa cuscus wrap tortilla "
+                          "pizza masa piadina fideo estrellita galleta-salada biscote"),
                ("fruta_verdura", "platano manzana fruta verdura ensalada tomate lechuga espinaca brocoli patata "
                                  "zanahoria pimiento cebolla naranja fresa arandano aguacate"),
-               ("salsas", "salsa aceite mayonesa ketchup mostaza tomate frito vinagre")]
+               ("salsas", "salsa aceite mayonesa ketchup mostaza vinagre caldo pure passata tomate-frito")]
 
 
 def categoria_de(nombre: str, etiquetas: list[str] | None = None) -> str:
     """Primero el nombre (en español, lo que mejor dice qué es: «skyr» es un lácteo aunque Open Food Facts lo tenga
     entre los postres) y, si no dice nada, las categorías de Open Food Facts."""
-    palabras = clave(nombre).split()
-    for cat, claves in _POR_NOMBRE:
-        if any(p in claves.split() or p.rstrip("s") in claves.split() or p.rstrip("es") in claves.split()
-               for p in palabras):
-            return cat
+    palabras = re.findall(r"[a-z0-9]+", clave(nombre))
+    for p in palabras:   # la primera palabra que diga algo: en español va primero lo que es («pizza de jamón y queso»)
+        for cat, claves in _POR_NOMBRE:
+            if {p, p.rstrip("s"), p.removesuffix("es")} & set(claves.split()):
+                return cat
     etiquetas = [e.split(":", 1)[-1] for e in (etiquetas or [])]
     for cat, claves in _POR_OFF:
         if any(k in e for e in etiquetas for k in claves):
