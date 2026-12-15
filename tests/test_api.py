@@ -471,8 +471,8 @@ def test_cambiar_un_producto_conserva_su_supermercado(cliente):
 
 
 def test_recetas_disponibles(cliente):
-    """Falta lo que se ha acabado o no llega a una ración según las existencias; sin existencias, no se sabe y no
-    falta. Por producto_id o por el nombre del producto; lo que no se compra, nunca."""
+    """Con existencias, falta lo que se ha acabado o no llega a una ración; sin ellas, lo pendiente en la compra.
+    Por producto_id o por el nombre; lo que no se compra, nunca."""
     def producto(nombre):
         return cliente.post("/api/productos", json={"nombre": nombre, "kcal": 300, "proteina": 9, "hidratos": 50,
                                                     "grasa": 6}).json()["id"]
@@ -488,14 +488,21 @@ def test_recetas_disponibles(cliente):
 
     def quedan(id, g):
         assert cliente.put(f"/api/productos/{id}/existencias", json={"existencias": g}).status_code == 200
-    assert faltan() == {"Burger": [], "Tortilla": []}                            # sin existencias, no se sabe
+    assert faltan() == {"Burger": [], "Tortilla": []}                            # sin existencias ni compra
+    h = cliente.post("/api/compra", json={"articulo": "Huevos (Dia)"}).json()
+    q = cliente.post("/api/compra", json={"articulo": "Queso en lonchas cuadradas (Dia)"}).json()
+    cliente.post("/api/compra", json={"articulo": "Pan de hamburguesa"})       # «Pan» del plato es el brioche: no
+    assert faltan() == {"Burger": ["Queso en lonchas"], "Tortilla": ["Huevos"]}   # en la lista y sin existencias
+    cliente.patch(f"/api/compra/{h['id']}", json={"hecho": True})
+    assert faltan()["Tortilla"] == []                                            # comprado
     quedan(pan, 50)                                                              # no llega a una ración
     quedan(queso, 0)
     quedan(huevos, 300)
     assert faltan() == {"Burger": ["Pan", "Queso en lonchas"], "Tortilla": []}
     quedan(pan, 300)
-    quedan(queso, 100)
+    quedan(queso, 100)                                                           # en la lista, pero aún queda
     assert faltan() == {"Burger": [], "Tortilla": []}
+    assert q["id"]
     a = cliente.post("/api/compra", json={"articulo": "Pan brioche El Molino de Dia"}).json()
     assert a["producto_id"] == pan                                               # se reconoce el producto
 

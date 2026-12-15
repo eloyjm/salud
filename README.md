@@ -55,7 +55,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos` (con `tipo`: desayuno, primero, principal, acompanamiento, postre, merienda;
   si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se
   ofrecen al apuntarlo, en su unidad; cada ingrediente con `gramos` por ración, `producto_id` y
-  `comprar`; al leerlos, `faltan`: los ingredientes cuyo producto se ha acabado o no llega a una ración según las existencias, para «Disponibles»; sin existencias apuntadas no falta), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
+  `comprar`; al leerlos, `faltan`: los ingredientes que no hay en casa, para «Disponibles»: con existencias, si se ha acabado o no llega a una ración; sin ellas, si está pendiente en la compra), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
   `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
   `POST /api/compra/desde-menu/<id>` (suma gramos por producto y redondea a envases: «4 × paquete de 225 g · necesitas 50 lonchas» y hereda el supermercado del producto); `GET|POST /api/probados` (con valoración pasa a gustos)
 - Existencias (en la `unidad` del producto: g, ml o ud): `GET /api/despensa/existencias` (lo que antes se acaba, primero) y

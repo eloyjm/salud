@@ -265,7 +265,7 @@ def _fila(f) -> dict:
 
 
 RELLENO = {"para", "o", "y", "de", "del", "con", "sin", "la", "el", "los", "las", "en", "a", "al", "e", "x"}
-# Para reconocer el producto de un artículo de la compra: sin marcas ni súper, singular a lo bruto
+# Para casar la lista de la compra con productos e ingredientes: sin marcas ni súper, singular a lo bruto
 NO_CUENTAN = RELLENO | {"dia", "mercadona", "mas", "hsn", "hacendado", "molino", "crudo", "normal", "normales",
                         "las", "que", "haya"}
 
@@ -284,16 +284,43 @@ def producto_del_articulo(articulo: str, productos: list[dict]) -> int | None:
     return max(hay, key=lambda x: len(palabras(x["nombre"])))["id"] if hay else None
 
 
-def faltan_en(plato: dict, productos: dict[int, dict]) -> list[str]:
-    """Los ingredientes del plato que no hay en casa según las existencias: su producto (por producto_id o por el
-    nombre) se ha acabado o no llega a una ración. Sin existencias apuntadas no se sabe, y no falta."""
+def contiene(a: set, b: set) -> bool:
+    """Uno de los dos nombres dice todo lo del otro (y algo dice)."""
+    return bool(a and b) and (a <= b or b <= a)
+
+
+def en_la_lista(ing: dict, p: dict | None, pendientes: list[dict], productos: dict[int, dict]) -> bool:
+    """El ingrediente está pendiente en la compra. Con producto en los dos lados, por producto; si el artículo es de
+    un producto y el ingrediente no, solo si el ingrediente es al menos igual de concreto («Pan» no es el pan de
+    hamburguesa); si no, por el nombre (el del producto, si el ingrediente lo tiene)."""
+    w = palabras(ing["nombre"]) | (palabras(p["nombre"]) if p else set())
+    for a in pendientes:
+        pa = productos.get(a["producto_id"])
+        if pa and p:
+            if pa["id"] == p["id"]:
+                return True
+        elif pa:
+            if palabras(pa["nombre"]) and palabras(pa["nombre"]) <= w:
+                return True
+        elif contiene(palabras(a["articulo"]), palabras(p["nombre"] if p else ing["nombre"])):
+            return True
+    return False
+
+
+def faltan_en(plato: dict, productos: dict[int, dict], pendientes: list[dict]) -> list[str]:
+    """Los ingredientes del plato que no hay en casa. Si se sabe cuánto queda de su producto (existencias), falta
+    cuando se ha acabado o no llega a una ración; si no se sabe, cuando está pendiente en la lista de la compra."""
     por_nombre = {clave(p["nombre"]): p for p in productos.values()}
     faltan = []
     for ing in plato["ingredientes"]:
-        p = productos.get(ing.get("producto_id")) or por_nombre.get(clave(ing["nombre"]))
-        if ing.get("comprar") is False or not p or p["existencias_g"] is None:
+        if ing.get("comprar") is False:
             continue
-        if p["existencias_g"] <= 0 or p["existencias_g"] < (gramos_ingrediente(ing, p) or 0):
+        p = productos.get(ing.get("producto_id")) or por_nombre.get(clave(ing["nombre"]))
+        if p and p["existencias_g"] is not None:
+            falta = p["existencias_g"] <= 0 or p["existencias_g"] < (gramos_ingrediente(ing, p) or 0)
+        else:
+            falta = en_la_lista(ing, p, pendientes, productos)
+        if falta:
             faltan.append(ing["nombre"])
     return faltan
 
@@ -575,12 +602,14 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     # --- platos ----------------------------------------------------------------------------------------------------
     @r.get("/platos")
     def ver_platos():
-        """Cada plato con `faltan`: sus ingredientes de la despensa que se han acabado o no llegan a una ración."""
+        """Cada plato con `faltan`: sus ingredientes que no hay en casa (por las existencias o, sin ellas, porque
+        están pendientes en la compra)."""
         with closing(bd()) as c:
             productos = existencias.poner_al_dia(c, ahora())
             c.commit()
+            pendientes = [dict(a) for a in c.execute("SELECT articulo, producto_id FROM compra WHERE hecho = 0")]
             platos = [_fila(f) for f in c.execute("SELECT * FROM platos ORDER BY nombre")]
-        return [{**p, "faltan": faltan_en(p, productos)} for p in platos]
+        return [{**p, "faltan": faltan_en(p, productos, pendientes)} for p in platos]
 
     @r.post("/platos", status_code=201)
     def guardar_plato(p: Plato):
