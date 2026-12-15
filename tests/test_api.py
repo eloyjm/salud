@@ -392,3 +392,14 @@ def test_compra_en_envases(cliente):
     assert r["Jamón cocido extra"] == "4 × paquete de 225 g · necesitas 50 lonchas"
     assert r["Yogur proteico"] == "4 × pack de 4 · necesitas 14 yogures"
     assert "Croquetas de la abuela" not in r
+
+
+def test_compra_unidades():
+    from app.cocina import para_comprar
+    leche = {"racion": "1 vaso (250 ml)", "racion_g": 250, "envase": "brick de 1 l", "envase_g": 1000}
+    assert para_comprar("Leche", 3250, leche) == "4 × brick de 1 l · necesitas ~3,2 l"
+    pasta = {"racion": "1 ración en crudo (150 g)", "racion_g": 150, "envase": "paquete de 500 g", "envase_g": 500}
+    assert para_comprar("Pasta", 1050, pasta) == "3 × paquete de 500 g · necesitas ~1,1 kg"
+    mini = {"racion": "3 minipizzas (90 g)", "racion_g": 90, "envase": "caja de 9", "envase_g": 270}
+    assert para_comprar("Minipizzas", 225, mini) == "1 × caja de 9 · necesitas 8 minipizzas"
+    assert para_comprar("Patata", 600, None) == "~600 g"

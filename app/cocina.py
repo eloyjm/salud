@@ -280,14 +280,27 @@ def _plural(palabra: str, n: float) -> str:
     return palabra + ("s" if palabra[-1] in "aeiouáéó" else "es")
 
 
+# Raciones que no son una unidad que se cuente al comprar: van en gramos (o litros)
+VAGAS = ("racion", "portion", "serving", "taza", "vaso", "punado", "dosificador", "cucharada", "plato")
+
+
 def para_comprar(nombre: str, gramos: float, prod: dict | None) -> str:
-    """«4 × paquete de 225 g · necesitas ~880 g», «4 × pack de 4 · necesitas 13 yogures» o «~880 g»."""
-    necesitas = f"~{gramos / 1000:.1f} kg".replace(".", ",") if gramos >= 1000 else f"~{gramos:.0f} g"
+    """«4 × paquete de 225 g · necesitas 107 lonchas», «4 × pack de 4 · necesitas 13 yogures» o «~880 g»."""
+    liquido = bool(prod and re.search(r"\d\s*(ml|cl|l)\b", prod.get("envase") or prod.get("racion") or "", re.I))
+    if gramos >= 1000:
+        necesitas = f"~{gramos / 1000:.1f} {'l' if liquido else 'kg'}".replace(".", ",").replace(",0 ", " ")
+    else:
+        necesitas = f"~{gramos:.0f} {'ml' if liquido else 'g'}"
     if prod and prod.get("racion_g") and prod.get("racion"):
-        m = re.match(r"^\s*1\s+([^\d(]+?)\s*(\(|$)", prod["racion"])
-        if m and not GRAMOS.search(m[1]) and clave(m[1]) not in ("racion", "portion", "serving"):
-            ud = gramos / prod["racion_g"]
-            necesitas = f"{math.ceil(ud - .05):g} {_plural(m[1].strip(), ud)}"
+        m = re.match(r"^\s*(\d+)\s+([^\d(]+?)\s*(\(|$)", prod["racion"])
+        if m and not GRAMOS.search(m[2]) and not any(v in clave(m[2]) for v in VAGAS):
+            ud = gramos / prod["racion_g"] * int(m[1])
+            palabra = m[2].strip()
+            if int(m[1]) > 1 and round(ud) == 1:
+                palabra = re.sub(r"e?s$", "", palabra)
+            elif int(m[1]) == 1:
+                palabra = _plural(palabra, ud)
+            necesitas = f"{math.ceil(ud - .05):g} {palabra}"
     if prod and prod.get("envase_g"):
         n = math.ceil(gramos / prod["envase_g"] - .05)
         envase = prod.get("envase") or f"envase de {prod['envase_g']:g} g"
