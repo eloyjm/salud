@@ -286,7 +286,7 @@ VAGAS = ("racion", "portion", "serving", "taza", "vaso", "punado", "dosificador"
 
 def para_comprar(nombre: str, gramos: float, prod: dict | None) -> str:
     """«4 × paquete de 225 g · necesitas 107 lonchas», «4 × pack de 4 · necesitas 13 yogures» o «~880 g»."""
-    liquido = bool(prod and re.search(r"\d\s*(ml|cl|l)\b", prod.get("envase") or prod.get("racion") or "", re.I))
+    liquido = bool(prod and re.search(r"\d\s*(ml|cl|l)\b", prod.get("envase") or "", re.I))   # por el envase: la ración engaña («dosificador de 70 ml (30 g)»)
     if gramos >= 1000:
         necesitas = f"~{gramos / 1000:.1f} {'l' if liquido else 'kg'}".replace(".", ",").replace(",0 ", " ")
     else:
