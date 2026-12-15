@@ -268,6 +268,11 @@
                 color: var(--tenue); text-decoration: none; font-size: 10.5px; font-weight: 600; }
   nav.abajo a svg { width: 25px; height: 25px; }
   nav.abajo a.activa { color: var(--acento); }
+.titulo-plan { font-size: 15px; color: var(--suave); margin: 22px 4px 10px; display: flex; justify-content: space-between; align-items: baseline; }
+.titulo-plan small { font-size: 12px; font-weight: 400; }
+.comida-plan h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--acento); display: flex; justify-content: space-between; }
+.comida-plan h3 span { color: var(--suave); letter-spacing: 0; text-transform: none; font-weight: 500; }
+.comida-plan .toma:last-child { border-bottom: 0; }
 .toma .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
@@ -620,13 +625,18 @@ async function pintarMenu(el) {
         macro("Grasa", tot.grasa || 0, o.grasa, "var(--grasa)")}</div></div>
       <div class="pildoras"><span class="pildora">Planeado</span><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
         r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>` : ""}</div></div>
-    <div class="tarjeta"><h2>Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>¿Lo has comido? Toca +</small></h2>${tomas.length ? tomas.map((t) => { const p = porId[t.plato_id];
+    <h2 class="titulo-plan">Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>¿Lo has comido? Toca +</small></h2>
+    ${tomas.length ? Object.keys(MOMENTO).filter((mo) => tomas.some((t) => t.momento === mo)).map((mo) => {
+      // Una tarjeta por comida del día, con lo que suma
+      const suyas = tomas.filter((t) => t.momento === mo);
+      const kcal = suyas.reduce((s, t) => s + (porId[t.plato_id] ? porId[t.plato_id].kcal * t.raciones : t.kcal || 0), 0);
+      return `<div class="tarjeta comida-plan"><h3>${MOMENTO[mo]}${kcal ? `<span>${n(kcal)} kcal</span>` : ""}</h3>${suyas.map((t) => { const p = porId[t.plato_id];
       return `<div class="toma" ${p ? `data-plato="${p.id}" data-raciones="${t.raciones}" style="cursor:pointer"` : ""}><span class="emo icono" style="width:44px;height:44px;font-size:22px;border-radius:12px">${
-        emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit"><small>${MOMENTO[t.momento]}</small>${esc(t.plato || t.descripcion)}${
+        emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit">${esc(t.plato || t.descripcion)}${
         p && textoPorcion(p, t.raciones) && (t.raciones !== 1 || (p.porciones || []).length > 1) ? `<span class="porcion">${esc(textoPorcion(p, t.raciones))}</span>` : t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
         p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span>${
-        p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")
-      : `<p class="vacio">Nada planeado este día.</p>`}</div>
+        p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")}</div>`; }).join("")
+      : `<div class="tarjeta"><p class="vacio">Nada planeado este día.</p></div>`}
     <button class="boton suave" style="width:100%" data-a-compra="${m.id}">🛒 Pasar el menú a la compra</button>`;
 }
 async function pasarACompra(id) {
