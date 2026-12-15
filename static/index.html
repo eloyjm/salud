@@ -797,8 +797,7 @@ function hojaPlato(p, planeadas) {
     <h3>¿Cuánto has comido?</h3><div class="rapidas" id="raciones">${porciones.map((x, i) => `<button data-i="${i}" class="${i === elegida ? "activo" : ""}">${esc(x.texto)}</button>`).join("")}</div>
     <div id="cuadros-plato" style="margin-top:4px"></div>
     <button class="boton grande" id="apuntar-plato">Apuntar como comido${fecha !== hoyISO() ? ` el ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</button>
-    ${p.ingredientes.length ? `<h3 style="margin-top:18px">Ingredientes por ración</h3>${(p.faltan || []).length
-      ? `<p class="vacio" style="margin:0 0 8px;color:var(--falta)">En rojo, lo que está en la lista de la compra por comprar.</p>` : ""}<ul class="lista" style="margin-bottom:12px">${
+    ${p.ingredientes.length ? `<h3 style="margin-top:18px">Ingredientes por ración</h3><ul class="lista" style="margin-bottom:12px">${
       p.ingredientes.map((i) => { const falta = (p.faltan || []).includes(i.nombre);
         return `<li class="${falta ? "falta" : ""}"><span class="tit">${esc(i.nombre)}</span>
       <span class="der">${falta ? "por comprar" : esc(i.cantidad || "")}</span></li>`; }).join("")}</ul>` : ""}
