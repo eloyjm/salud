@@ -273,6 +273,13 @@
 .comida-plan h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--acento); display: flex; justify-content: space-between; }
 .comida-plan h3 span { color: var(--suave); letter-spacing: 0; text-transform: none; font-weight: 500; }
 .comida-plan .toma:last-child { border-bottom: 0; }
+.cambiar-foto { display: flex; gap: 8px; margin: 4px 0 8px; }
+.cambiar-foto .boton { flex: 1; font-size: 14px; padding: 10px; text-align: center; cursor: pointer; }
+.rejilla-fotos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.rejilla-fotos button { background: #fff; border: 1px solid var(--linea); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.rejilla-fotos img { width: 100%; aspect-ratio: 1; object-fit: contain; }
+.rejilla-fotos span { font-size: 11px; color: #555; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
+.rejilla-fotos .cargando { opacity: .4; }
 .toma .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
@@ -548,7 +555,7 @@ const emojiPlato = (nombre) => (EMOJI_PLATO.find(([k]) => sinTilde(nombre).inclu
 // «1 yogur (120 g)»; Open Food Facts a veces trae «1 portion (120 g)» o «120 g»: entonces «1 ración · 120 g»
 const racionTxt = (p) => !p.racion_g ? (p.racion || "") : p.racion && !/\d\s*g\b|portion|serving/i.test(p.racion)
   ? `${p.racion} · ${n(p.racion_g)} g` : `1 ración · ${n(p.racion_g)} g`;
-const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src="/api/productos/${p.id}/foto" alt="" loading="lazy"></div>`
+const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="" loading="lazy"></div>`
   : `<div class="img sin cat-${p.categoria || "otros"} ${clase}"><span class="ph">${CATS[p.categoria || "otros"][1]}</span></div>`;
 
 async function pintarCocina() {
@@ -680,9 +687,12 @@ function hojaProducto(p) {
     p.racion_g && { g: p.racion_g * 2, t: `2 × ${n(p.racion_g)} g` }, { g: 100, t: "100 g" }, { g: 50, t: "50 g" }, { g: 200, t: "200 g" }]
     .filter(Boolean).filter((o, i, a) => a.findIndex((x) => x.g === o.g) === i);
   let gramos = opciones[0].g;
-  abrirHoja(`<div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto" alt="">`
+  abrirHoja(`<div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="">`
       : CATS[p.categoria || "otros"][1]}</div><div><h2>${esc(p.nombre)}</h2><p>${[p.marca, CATS[p.categoria || "otros"][0]].filter(Boolean).map(esc).join(" · ")}</p>
       ${p.racion || p.racion_g ? `<p>Ración: ${esc(racionTxt(p))}</p>` : ""}</div></div>
+    <div class="cambiar-foto"><button class="boton suave" id="buscar-foto">🔎 ${p.foto ? "Cambiar foto" : "Buscar foto"}</button>
+      <label class="boton suave">📷 Hacer foto<input type="file" accept="image/*" id="subir-foto" hidden></label></div>
+    <div id="candidatas"></div>
     <h3>Por 100 g</h3>${cuadros(p)}
     ${[p.azucares != null && `Azúcares ${d1(p.azucares)} g`, p.fibra != null && `Fibra ${d1(p.fibra)} g`, p.sal != null && `Sal ${d1(p.sal)} g`]
       .filter(Boolean).length ? `<div class="pildoras" style="margin:-4px 0 12px">${[p.azucares != null && `Azúcares <b>${d1(p.azucares)} g</b>`,
@@ -697,6 +707,32 @@ function hojaProducto(p) {
     document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", x === b)); total(); };
   $("gramos").oninput = (e) => { gramos = +e.target.value || 0; document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", +x.dataset.g === gramos)); total(); };
   $("apuntar-prod").onclick = () => gramos > 0 && apuntar({ producto_id: p.id, gramos });
+  // Foto: de Open Food Facts (buscando por nombre y marca) o hecha con el móvil
+  const conFoto = () => { avisar("Foto guardada"); cerrarHoja(); if (!$("p-cocina").hidden) pintarCocina(); };
+  $("buscar-foto").onclick = async () => {
+    const caja = $("candidatas");
+    caja.innerHTML = `<p class="vacio">Buscando en Open Food Facts…</p>`;
+    const fotos = await api(`/api/productos/${p.id}/fotos-candidatas`).catch(() => null);
+    caja.innerHTML = fotos && fotos.length ? `<p style="font-size:13px;color:var(--suave);margin:4px 0 8px">Toca la que sea tu producto:</p><div class="rejilla-fotos">${fotos.map((f) =>
+      `<button data-url="${esc(f.url)}" title="${esc(f.nombre)}"><img src="${esc(f.url)}" alt="" loading="lazy"><span>${esc(f.nombre)}</span></button>`).join("")}</div>`
+      : `<p class="vacio">${fotos ? "No he encontrado fotos de este producto. Hazle una tú." : "Open Food Facts no responde ahora; prueba en un rato."}</p>`;
+  };
+  $("candidatas").onclick = async (e) => {
+    const b = e.target.closest("[data-url]"); if (!b) return;
+    b.classList.add("cargando");
+    try { await enviar(`/api/productos/${p.id}/foto`, "PUT", { url: b.dataset.url }); conFoto(); }
+    catch { b.classList.remove("cargando"); avisar("No se ha podido bajar esa foto"); }
+  };
+  $("subir-foto").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    // Se reduce en el móvil a 800 px (las del iPhone pesan varios MB)
+    const img = await createImageBitmap(f), k = Math.min(1, 800 / Math.max(img.width, img.height));
+    const lienzo = Object.assign(document.createElement("canvas"), { width: img.width * k, height: img.height * k });
+    lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
+    const blob = await new Promise((ok) => lienzo.toBlob(ok, "image/jpeg", 0.85));
+    const r = await fetch(`/api/productos/${p.id}/foto`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    r.ok ? conFoto() : avisar("No se ha podido guardar la foto");
+  };
 }
 
 // La porción de un plato que corresponde a unas raciones («200 g» para 1,33 de la pasta); si no hay, «×1,3»
@@ -749,7 +785,7 @@ async function hojaMas() {
       p.nombre, macrosTexto(p), p.kcal)).join("")}</ul>` : `<p class="vacio">Sin recetas guardadas.</p>`,
     despensa: () => productos.length ? `<input class="buscar" id="buscar-mas" type="search" placeholder="Buscar producto" autocomplete="off"><ul class="lista" id="lista-mas">${
       productos.map((p) => fila(`data-prod="${p.id}" data-txt="${esc(sinTilde(`${p.nombre} ${p.marca || ""}`))}"`, p.foto
-        ? `<span class="icono" style="background:#fff;overflow:hidden"><img src="/api/productos/${p.id}/foto" alt="" style="width:30px;height:30px;object-fit:contain"></span>`
+        ? `<span class="icono" style="background:#fff;overflow:hidden"><img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="" style="width:30px;height:30px;object-fit:contain"></span>`
         : `<span class="icono">${CATS[p.categoria || "otros"][1]}</span>`, p.nombre, [p.marca, "por 100 g"].filter(Boolean).map(esc).join(" · "), p.kcal)).join("")}</ul>`
       : `<p class="vacio">La despensa está vacía.</p>`,
     rapido: () => `<div class="formu"><div class="campo ancho"><input id="r-desc" placeholder="Qué has comido" autocomplete="off"></div>
