@@ -304,12 +304,11 @@
   <section id="p-cocina" hidden>
     <div class="segmentos" id="seg-cocina">
       <button data-s="menu" class="activo">Menú</button><button data-s="recetas">Recetas</button>
-      <button data-s="despensa">Despensa</button>
+      <button data-s="despensa">Despensa</button><button data-s="gustos">Gustos</button>
     </div>
     <div id="cocina"></div>
   </section>
 
-  <section id="p-gustos" hidden><div id="gustos"></div></section>
   <section id="p-suplementos" hidden><div id="suplementos"></div></section>
 
   <section id="p-compra" hidden>
@@ -332,8 +331,7 @@
     <div class="tarjeta"><h2>El mes</h2><div class="pildoras" id="periodo" style="margin-top:0"></div></div>
     <div class="tarjeta"><h2>Aspecto</h2><div class="segmentos" id="seg-tema" style="margin:0">
       <button data-t="auto">Automático</button><button data-t="claro">Claro</button><button data-t="oscuro">Oscuro</button></div></div>
-    <div class="tarjeta enlaces"><a href="#gustos"><span class="icono">😋</span><span class="tit">Gustos y probados<span class="sub">Lo que comes, lo que no y lo nuevo que pruebas</span></span></a>
-      <a href="#suplementos"><span class="icono">💊</span><span class="tit">Suplementos<span class="sub">Qué tomas, cuándo y cuánto</span></span></a></div>
+    <div class="tarjeta enlaces"><a href="#suplementos"><span class="icono">💊</span><span class="tit">Suplementos<span class="sub">Qué tomas, cuándo y cuánto</span></span></a></div>
   </section>
 </main>
 
@@ -363,8 +361,8 @@ const MOMENTO = { desayuno: "Desayuno", media_manana: "Media mañana", comida: "
 const MOMENTO_SUPL = { manana: "Por la mañana", con_comida: "Con comida", pre_entreno: "Antes de entrenar",
                        post_entreno: "Después de entrenar", noche: "Por la noche", cualquiera: "Cuando sea" };
 const TITULOS = { hoy: "Hoy", entreno: "Entreno", cocina: "Cocina", compra: "Compra", progreso: "Progreso",
-                  gustos: "Gustos", suplementos: "Suplementos" };
-const PADRE = { gustos: "progreso", suplementos: "progreso" };   // páginas sin pestaña propia
+                  suplementos: "Suplementos" };
+const PADRE = { suplementos: "progreso" };   // páginas sin pestaña propia
 let fecha = new URLSearchParams(location.search).get("fecha") || hoyISO();
 
 async function api(ruta) { const r = await fetch(ruta); if (!r.ok) throw new Error(`${ruta}: ${r.status}`); return r.json(); }
@@ -388,7 +386,7 @@ function pestana() {
   $("selector-fecha").hidden = actual !== "hoy";
   $("subtitulo").textContent = actual === "hoy" ? fechaLarga(fecha) : "";
   ({ hoy: pintarHoy, entreno: pintarEntreno, cocina: pintarCocina, compra: pintarCompra, progreso: pintarProgreso,
-     gustos: pintarGustos, suplementos: pintarSuplementos })[actual]()
+     suplementos: pintarSuplementos })[actual]()
     .catch((e) => console.error(e));
   window.scrollTo(0, 0);
 }
@@ -549,6 +547,7 @@ const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src
 async function pintarCocina() {
   const el = $("cocina");
   if (segmento === "menu") return pintarMenu(el);
+  if (segmento === "gustos") return pintarGustos(el);
   if (segmento === "recetas") {
     const platos = await api("/api/platos");
     window._platos = platos;
@@ -760,14 +759,16 @@ $("fab").onclick = () => hojaMas().catch((e) => console.error(e));
 
 // --- gustos y suplementos (desde Progreso) -----------------------------------------------------------------------
 const volver = (a) => `<button class="volver" onclick="location.hash='#${a}'">‹ ${TITULOS[a]}</button>`;
-async function pintarGustos() {
+async function pintarGustos(el) {
   const [g, ps] = await Promise.all([api("/api/gustos"), api("/api/probados")]);
   const grupo = (k, t) => g[k].length ? `<h3>${t}</h3><div class="chips">${g[k].map((x) => `<span class="chip ${k}">${esc(x.alimento)}${
     x.matiz ? ` <small>· ${esc(x.matiz)}</small>` : ""}</span>`).join("")}</div>` : "";
   const VAL = { me_gusta: "👍", normal: "😐", no: "👎" };
-  $("gustos").innerHTML = `${volver("progreso")}<div class="tarjeta"><h2>Tus gustos</h2>${(grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones")
+  const pendientes = ps.filter((p) => !p.valoracion);
+  el.innerHTML = `${pendientes.length ? `<div class="aviso"><b>Para probar:</b> ${pendientes.map((p) => esc(p.alimento)).join(", ")}.
+      Cuando lo pruebes, dile a Jarvis qué tal.</div>` : ""}<div class="tarjeta"><h2>Tus gustos <small>díselos a Jarvis para cambiarlos</small></h2>${(grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones")
       + grupo("no", "No lo como")) || `<p class="vacio">Todavía nada. Cuéntale a Jarvis lo que comes y lo que no.</p>`}</div>
-    <div class="tarjeta"><h2>Probados <small>uno nuevo por semana como mucho</small></h2>${ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">${
+    <div class="tarjeta"><h2>Sugerencias y probados <small>uno nuevo por semana</small></h2>${ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">${
       p.valoracion ? VAL[p.valoracion] : "🧪"}</span><span class="tit">${esc(p.alimento)}<span class="sub">${[p.parecido_a && `parecido a ${p.parecido_a}`, p.nota]
       .filter(Boolean).map(esc).join(" · ") || (p.valoracion ? "" : "Propuesto, sin probar")}</span></span><span class="der num">${+p.fecha.slice(8, 10)}/${+p.fecha.slice(5, 7)}</span></li>`).join("")}</ul>`
       : `<p class="vacio">Nada todavía. Jarvis te irá proponiendo cosas parecidas a lo que ya te gusta.</p>`}</div>`;
