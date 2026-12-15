@@ -161,16 +161,28 @@ def test_alertas_y_cesta(cliente, base):
     quedan(cliente, base["yogur"], 100)
     alertas = cliente.get("/api/despensa/alertas").json()
     assert [(p["id"], p["estado"]) for p in alertas] == [(base["pasta"], "agotado"), (base["jamon"], "poco")]
-    r = cliente.post(f"/api/productos/{base['jamon']}/cesta")
-    a = r.json()
-    # 1574 g de la semana menos los 450 que quedan = 1124 g → 5 paquetes
-    assert r.status_code == 200 and a["cantidad"] == "5 × paquete de 225 g · necesitas 75 lonchas"
-    assert (a["articulo"], a["supermercado"], a["ya_estaba"]) == ("Jamón cocido extra", "Dia", False)
-    assert ver(cliente, base["jamon"])["en_cesta"] and not ver(cliente, base["pasta"])["en_cesta"]
-    otra = cliente.post(f"/api/productos/{base['jamon']}/cesta").json()
-    assert otra["ya_estaba"] and otra["id"] == a["id"] and len(cliente.get("/api/compra").json()) == 1
+    # Lo que queda poco o se ha acabado ya está en la compra, solo: 1574 g de jamón en la semana menos los 450 que
+    # quedan = 1124 g → 5 paquetes
+    compra = {a["producto_id"]: a for a in cliente.get("/api/compra").json()}
+    a = compra[base["jamon"]]
+    assert a["cantidad"] == "5 × paquete de 225 g · necesitas 75 lonchas"
+    assert (a["articulo"], a["supermercado"], a["origen"]) == ("Jamón cocido extra", "Dia", "despensa")
+    assert set(compra) == {base["jamon"], base["pasta"]} and all(p["en_cesta"] and p["cesta_auto"] for p in alertas)
+    otra = cliente.post(f"/api/productos/{base['jamon']}/cesta").json()       # a mano: ya estaba
+    assert otra["ya_estaba"] and otra["id"] == a["id"]
     assert cliente.post(f"/api/productos/{base['yogur']}/cesta").json()["cantidad"] == "1 × pack de 4"   # hay de sobra
     assert cliente.post("/api/productos/99/cesta").status_code == 404
+
+
+def test_la_cesta_automatica_va_una_vez_por_aviso(cliente, base):
+    quedan(cliente, base["jamon"], 450)
+    [a] = cliente.get("/api/compra").json()
+    cliente.delete(f"/api/compra/{a['id']}")                                  # lo quita: no vuelve en este aviso
+    assert cliente.get("/api/compra").json() == [] and not ver(cliente, base["jamon"])["en_cesta"]
+    quedan(cliente, base["jamon"], 2000)                                      # vuelve a haber
+    assert ver(cliente, base["jamon"])["cesta_auto"] is None
+    quedan(cliente, base["jamon"], 100)                                       # nuevo aviso: vuelve a la compra
+    assert [x["producto_id"] for x in cliente.get("/api/compra").json()] == [base["jamon"]]
 
 
 def test_comprar_suma_y_desmarcar_resta(cliente, base):
@@ -215,3 +227,21 @@ def test_unidad_de_cada_producto(cliente, reloj):
     assert unidad(racion_g=100, racion="100 g") == "g" and unidad(racion_g=30, racion="1 puñado (30 g)") == "g"
     assert unidad(racion_g=250, racion="1 vaso (250 ml)", envase="brick de 1 l", envase_g=1000) == "ml"
     assert unidad() == "g"
+
+
+def test_migracion_cesta_auto(cliente, tmp_path):
+    """Una despensa de antes gana `cesta_auto` sin perder nada."""
+    import importlib
+    import sqlite3
+
+    import app.main
+    producto(cliente, "Pan")
+    with sqlite3.connect(tmp_path / "salud.db") as c:
+        c.execute("ALTER TABLE productos DROP COLUMN cesta_auto")
+    c.close()
+    for _ in range(2):   # repetible
+        importlib.reload(app.main)
+    from fastapi.testclient import TestClient
+    [p] = TestClient(app.main.app).get("/api/productos").json()
+    assert (p["nombre"], p["cesta_auto"]) == ("Pan", None)
+
