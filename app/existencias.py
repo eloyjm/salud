@@ -15,26 +15,12 @@ from fastapi import HTTPException
 
 from .cantidades import contable, clave, es_liquido, gramos_comprados, gramos_ingrediente, gramos_unidad, para_comprar
 
-COLUMNAS = {"existencias_g": "REAL", "unidad": "TEXT", "consumo_extra_g": "REAL NOT NULL DEFAULT 0",
-            "aviso_dias": "REAL NOT NULL DEFAULT 3", "ajuste": "REAL NOT NULL DEFAULT 1",
-            "ultima_actualizacion": "TEXT", "existencias_motivo": "TEXT"}
 HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
 DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
           "supermercado", "en_cesta", "consumo_extra_semanal", "aviso_dias", "ajuste", "envase", "envase_g",
           "ultima_actualizacion", "existencias_motivo")
-
-
-def migrar(c) -> None:
-    """Añade las existencias a los productos y `sumado_g` a la compra (2026-12-15). Se borra desplegado."""
-    hay = {f["name"] for f in c.execute("PRAGMA table_info(productos)")}
-    for nombre, tipo in COLUMNAS.items():
-        if nombre not in hay:
-            c.execute(f"ALTER TABLE productos ADD COLUMN {nombre} {tipo}")
-    if "sumado_g" not in {f["name"] for f in c.execute("PRAGMA table_info(compra)")}:
-        c.execute("ALTER TABLE compra ADD COLUMN sumado_g REAL")
-    c.commit()
 
 
 # --- unidades ----------------------------------------------------------------------------------------------------

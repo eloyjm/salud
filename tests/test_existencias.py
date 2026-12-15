@@ -1,6 +1,4 @@
 """Existencias de la despensa: lo que gasta el menú, lo que dura cada cosa, la cesta y las compras."""
-import importlib
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
@@ -217,20 +215,3 @@ def test_unidad_de_cada_producto(cliente, reloj):
     assert unidad(racion_g=100, racion="100 g") == "g" and unidad(racion_g=30, racion="1 puñado (30 g)") == "g"
     assert unidad(racion_g=250, racion="1 vaso (250 ml)", envase="brick de 1 l", envase_g=1000) == "ml"
     assert unidad() == "g"
-
-
-def test_migracion(tmp_path, cliente):
-    """Una base de datos de antes gana las columnas sin perder nada."""
-    import app.main
-    from app import existencias
-    c = sqlite3.connect(tmp_path / "salud.db")
-    producto(cliente, "Pan")
-    for k in existencias.COLUMNAS:
-        c.execute(f"ALTER TABLE productos DROP COLUMN {k}")
-    c.execute("ALTER TABLE compra DROP COLUMN sumado_g")
-    c.commit()
-    c.close()
-    importlib.reload(app.main)
-    importlib.reload(app.main)
-    p = cliente.get("/api/productos").json()[0]
-    assert (p["nombre"], p["existencias"], p["aviso_dias"], p["ajuste"], p["estado"]) == ("Pan", None, 3, 1, "sin_datos")
