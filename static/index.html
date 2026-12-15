@@ -268,6 +268,7 @@
                 color: var(--tenue); text-decoration: none; font-size: 10.5px; font-weight: 600; }
   nav.abajo a svg { width: 25px; height: 25px; }
   nav.abajo a.activa { color: var(--acento); }
+#compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
 </head>
 <body>
@@ -789,10 +790,13 @@ async function pintarCompra() {
   const lista = await api("/api/compra");
   const quedan = lista.filter((a) => !a.hecho).length;
   $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : "Todo comprado") : "";
-  $("compra").innerHTML = lista.length ? lista.map((a) => `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
+  // «4 × brick de 1 l · necesitas ~3,1 l»: lo que se coge del súper a la derecha; lo que hace falta, debajo
+  $("compra").innerHTML = lista.length ? lista.map((a) => {
+    const [coger, necesitas] = (a.cantidad || "").split(" · necesitas ");
+    return `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
-    <span class="tit">${esc(a.articulo)}${a.origen && a.origen !== "a mano" ? `<span class="sub">${esc(a.origen)}</span>` : ""}</span>
-    <span class="der">${esc(a.cantidad || "")}</span></li>`).join("")
+    <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}</span>
+    <span class="der coger">${esc(coger || "")}</span></li>`; }).join("")
     : `<li><p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p></li>`;
 }
 $("compra").addEventListener("click", async (e) => {
