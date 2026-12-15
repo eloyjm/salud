@@ -343,3 +343,18 @@ def test_categoria_por_nombre():
     assert categoria_de("Caldo de pollo") == "salsas"
     assert categoria_de("Puré de tomate (passata)") == "salsas"
     assert categoria_de("Jamón cocido extra") == "proteina"
+
+
+def test_tipo_de_plato(cliente):
+    from app.cocina import tipo_de
+    assert tipo_de("Desayuno: leche con café + 6 lonchas de jamón") == "desayuno"
+    assert tipo_de("Sopa de estrellitas con caldo de pollo") == "primero"
+    assert tipo_de("Patatas al horno con AOVE en spray") == "acompanamiento"
+    assert tipo_de("Yogur proteico de postre") == "postre"
+    assert tipo_de("Burger 99% con queso y patatas al horno") == "principal"
+    assert tipo_de("Batido de proteínas con plátano") == "merienda"
+    p = _plato(cliente)
+    assert p["tipo"] == "principal"
+    assert _plato(cliente, "Flan casero", tipo="postre")["tipo"] == "postre"
+    assert cliente.post("/api/platos", json={"nombre": "x", "kcal": 1, "proteina": 1, "hidratos": 1, "grasa": 1,
+                                             "tipo": "cena"}).status_code == 422

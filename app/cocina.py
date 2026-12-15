@@ -6,7 +6,8 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   una comida se apunta con gramos o unidades y las cuentas son exactas. Cada uno con su categoría (de Open Food Facts
   o por el nombre) y, si tiene código de barras, la foto de Open Food Facts guardada en datos/fotos (se baja una vez;
   es una caché: POST /api/productos/fotos la rehace).
-- Platos: comidas de siempre, con macros por ración e ingredientes (para la lista de la compra).
+- Platos: comidas de siempre, con macros por ración e ingredientes (para la lista de la compra) y su tipo
+  (desayuno, primero, principal, acompañamiento, postre, merienda); si no se da, se deduce del nombre.
 - Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
@@ -31,7 +32,7 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     categoria TEXT, foto TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
-    preparacion TEXT, nota TEXT);
+    preparacion TEXT, nota TEXT, tipo TEXT);
 CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, semana TEXT, dias TEXT NOT NULL,
     autor TEXT NOT NULL DEFAULT 'eloy');
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
@@ -64,6 +65,30 @@ _POR_NOMBRE = [("bebidas", "agua refresco zumo cerveza bebida cafe te isotonica"
                ("fruta_verdura", "platano manzana fruta verdura ensalada tomate lechuga espinaca brocoli patata "
                                  "zanahoria pimiento cebolla naranja fresa arandano aguacate"),
                ("salsas", "salsa aceite mayonesa ketchup mostaza vinagre caldo pure passata tomate-frito")]
+
+
+TIPOS = ("desayuno", "primero", "principal", "acompanamiento", "postre", "merienda")
+_TIPO_POR_NOMBRE = [("desayuno", "desayuno tostada tostadas avena porridge cereales"),
+                    ("merienda", "merienda batido snack tentempie picoteo"),
+                    ("postre", "postre flan natillas helado tarta bizcocho fruta"),
+                    ("primero", "sopa crema caldo ensalada gazpacho salmorejo pure consome menestra"),
+                    ("acompanamiento", "patatas patata guarnicion acompanamiento verduras pimientos champinones")]
+
+
+def tipo_de(nombre: str) -> str:
+    """El tipo de un plato por su nombre: si lo dice («… de postre», «Desayuno: …») ese; si no, por lo que va antes
+    de «con», «y» o «+» («Burger con patatas» es un principal, «Patatas al horno» un acompañamiento); si nada encaja,
+    plato principal."""
+    palabras = re.findall(r"[a-z0-9]+", clave(nombre))
+    for tipo in ("desayuno", "merienda", "postre"):
+        if tipo in palabras:
+            return tipo
+    cabeza = re.split(r"\b(?:con|y)\b|\+", clave(nombre))[0]
+    for p in re.findall(r"[a-z0-9]+", cabeza):
+        for tipo, claves in _TIPO_POR_NOMBRE:
+            if p in claves.split():
+                return tipo
+    return "principal"
 
 
 def categoria_de(nombre: str, etiquetas: list[str] | None = None) -> str:
@@ -129,6 +154,7 @@ class Plato(BaseModel):
     ingredientes: list[Ingrediente] = []
     preparacion: str | None = Field(None, max_length=2000)
     nota: str | None = Field(None, max_length=300)
+    tipo: Literal["desayuno", "primero", "principal", "acompanamiento", "postre", "merienda"] | None = None
 
 
 class Toma(BaseModel):
@@ -380,8 +406,8 @@ def crear_router(bd, fotos: Path) -> APIRouter:
 
     @r.post("/platos", status_code=201)
     def guardar_plato(p: Plato):
-        datos = {**p.model_dump(), "ingredientes": json.dumps([i.model_dump() for i in p.ingredientes],
-                                                               ensure_ascii=False)}
+        datos = {**p.model_dump(), "tipo": p.tipo or tipo_de(p.nombre),
+                 "ingredientes": json.dumps([i.model_dump() for i in p.ingredientes], ensure_ascii=False)}
         with closing(bd()) as c:
             c.execute(f"INSERT INTO platos ({', '.join(datos)}) VALUES ({', '.join('?' * len(datos))}) "
                       f"ON CONFLICT(nombre) DO UPDATE SET {', '.join(f'{k} = excluded.{k}' for k in datos)}",
