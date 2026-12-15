@@ -25,12 +25,6 @@ CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consum
           "ultima_actualizacion", "existencias_motivo", "cesta_auto")
 
 
-def migrar(c) -> None:
-    """Añade `cesta_auto` a los productos (2026-12-15). Se borra desplegado."""
-    if "cesta_auto" not in {f["name"] for f in c.execute("PRAGMA table_info(productos)")}:
-        c.execute("ALTER TABLE productos ADD COLUMN cesta_auto TEXT")
-        c.commit()
-
 
 # --- unidades ----------------------------------------------------------------------------------------------------
 def unidad_de(p: dict) -> str:
