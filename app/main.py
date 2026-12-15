@@ -49,6 +49,10 @@ def _bd() -> sqlite3.Connection:
     return c
 
 
+with closing(_bd()) as _c:
+    cocina.migrar(_c)
+
+
 def _ahora() -> datetime:
     """La hora de Madrid, sin zona (para las existencias)."""
     return datetime.now(ZONA).replace(tzinfo=None, microsecond=0)

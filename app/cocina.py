@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, 
     autor TEXT NOT NULL DEFAULT 'eloy');
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
     hecho INTEGER NOT NULL DEFAULT 0, origen TEXT, supermercado TEXT, producto_id INTEGER,
-    queda INTEGER NOT NULL DEFAULT 0, sumado_g REAL);
+    sumado_g REAL);
 CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
     valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
 """
@@ -217,7 +217,6 @@ class CambioArticulo(BaseModel):
     """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea»."""
     hecho: bool = False
     supermercado: Supermercado | None = None
-    queda: bool = False   # pendiente, pero aún queda algo en casa: no quita la receta de disponibles
     cantidad_comprada: float | None = Field(None, ge=0, le=100000)   # en la unidad del producto; sin ella, la de la lista
 
 
@@ -266,7 +265,7 @@ def _fila(f) -> dict:
 
 
 RELLENO = {"para", "o", "y", "de", "del", "con", "sin", "la", "el", "los", "las", "en", "a", "al", "e", "x"}
-# Para casar la lista de la compra con productos e ingredientes: sin marcas ni súper, singular a lo bruto
+# Para reconocer el producto de un artículo de la compra: sin marcas ni súper, singular a lo bruto
 NO_CUENTAN = RELLENO | {"dia", "mercadona", "mas", "hsn", "hacendado", "molino", "crudo", "normal", "normales",
                         "las", "que", "haya"}
 
@@ -277,11 +276,6 @@ def palabras(texto: str) -> set[str]:
             for w in re.findall(r"[a-zñ]+", clave(texto)) if w not in NO_CUENTAN and len(w) > 2}
 
 
-def contiene(a: set, b: set) -> bool:
-    """Uno de los dos nombres dice todo lo del otro (y algo dice)."""
-    return bool(a and b) and (a <= b or b <= a)
-
-
 def producto_del_articulo(articulo: str, productos: list[dict]) -> int | None:
     """El producto de la despensa que nombra el artículo («Picos de pan El Molino (normales)» → Picos de pan): el
     más concreto cuyas palabras están todas en el artículo."""
@@ -290,29 +284,24 @@ def producto_del_articulo(articulo: str, productos: list[dict]) -> int | None:
     return max(hay, key=lambda x: len(palabras(x["nombre"])))["id"] if hay else None
 
 
-def faltan_en(plato: dict, pendientes: list[dict], productos: dict[int, dict]) -> list[str]:
-    """Los ingredientes del plato que están por comprar (pendientes y sin «queda algo»). Con producto en los dos
-    lados, por producto; si el artículo es de un producto y el ingrediente no dice cuál, solo si el ingrediente es
-    al menos igual de concreto («Pan» no es el pan de hamburguesa); si no, por el nombre."""
-    por_nombre = {clave(x["nombre"]): x["id"] for x in productos.values()}
+def migrar(c) -> None:
+    """Quita `queda` de la compra (2026-12-15: lo que hay en casa lo dicen las existencias). Se borra desplegado."""
+    if "queda" in {f["name"] for f in c.execute("PRAGMA table_info(compra)")}:
+        c.execute("ALTER TABLE compra DROP COLUMN queda")
+        c.commit()
+
+
+def faltan_en(plato: dict, productos: dict[int, dict]) -> list[str]:
+    """Los ingredientes del plato que no hay en casa según las existencias: su producto (por producto_id o por el
+    nombre) se ha acabado o no llega a una ración. Sin existencias apuntadas no se sabe, y no falta."""
+    por_nombre = {clave(p["nombre"]): p for p in productos.values()}
     faltan = []
     for ing in plato["ingredientes"]:
-        if ing.get("comprar") is False:
+        p = productos.get(ing.get("producto_id")) or por_nombre.get(clave(ing["nombre"]))
+        if ing.get("comprar") is False or not p or p["existencias_g"] is None:
             continue
-        pi = ing.get("producto_id") if ing.get("producto_id") in productos else por_nombre.get(clave(ing["nombre"]))
-        w = palabras(ing["nombre"]) | (palabras(productos[pi]["nombre"]) if pi else set())
-        for a in pendientes:
-            pa = a["producto_id"] if a["producto_id"] in productos else None
-            if pa and pi:
-                falta = pa == pi
-            elif pa:
-                falta = bool(palabras(productos[pa]["nombre"])) and palabras(productos[pa]["nombre"]) <= w
-            else:
-                falta = contiene(palabras(a["articulo"]), palabras(ing["nombre"])) or bool(
-                    pi and contiene(palabras(a["articulo"]), palabras(productos[pi]["nombre"])))
-            if falta:
-                faltan.append(ing["nombre"])
-                break
+        if p["existencias_g"] <= 0 or p["existencias_g"] < (gramos_ingrediente(ing, p) or 0):
+            faltan.append(ing["nombre"])
     return faltan
 
 
@@ -593,12 +582,12 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     # --- platos ----------------------------------------------------------------------------------------------------
     @r.get("/platos")
     def ver_platos():
-        """Cada plato con `faltan`: sus ingredientes que están en la lista de la compra por comprar."""
+        """Cada plato con `faltan`: sus ingredientes de la despensa que se han acabado o no llegan a una ración."""
         with closing(bd()) as c:
-            productos = {x["id"]: dict(x) for x in c.execute("SELECT id, nombre FROM productos")}
-            pendientes = [dict(a) for a in c.execute("SELECT * FROM compra WHERE hecho = 0 AND queda = 0")]
+            productos = existencias.poner_al_dia(c, ahora())
+            c.commit()
             platos = [_fila(f) for f in c.execute("SELECT * FROM platos ORDER BY nombre")]
-        return [{**p, "faltan": faltan_en(p, pendientes, productos)} for p in platos]
+        return [{**p, "faltan": faltan_en(p, productos)} for p in platos]
 
     @r.post("/platos", status_code=201)
     def guardar_plato(p: Plato):
@@ -711,7 +700,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
         campos = cambio.model_dump(exclude_unset=True)
         cantidad = campos.pop("cantidad_comprada", None)
         if not campos and cantidad is None:
-            raise HTTPException(400, "Nada que cambiar: manda hecho, supermercado, queda o cantidad_comprada")
+            raise HTTPException(400, "Nada que cambiar: manda hecho, supermercado o cantidad_comprada")
         with closing(bd()) as c:
             fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()
             if not fila:
