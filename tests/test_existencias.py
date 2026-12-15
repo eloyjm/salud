@@ -82,7 +82,7 @@ def test_consumo_de_la_semana_base(cliente, base):
     assert {jamon["estado"], pasta["estado"], yogur["estado"]} == {"sin_datos"} and jamon["existencias"] is None
     assert cliente.get("/api/despensa/alertas").json() == []
     assert quedan(cliente, base["jamon"], 900)["dias_restantes"] == 4.0
-    assert quedan(cliente, base["solomillo"], 300)["estado"] == "sin_datos"   # sin consumo
+    assert quedan(cliente, base["solomillo"], 300)["estado"] == "ok"   # hay, aunque no se gaste
 
 
 def test_se_descuenta_cada_toma_a_su_hora(cliente, base, reloj):
@@ -95,7 +95,7 @@ def test_se_descuenta_cada_toma_a_su_hora(cliente, base, reloj):
     assert ver(cliente, base["jamon"])["existencias"] == 900 - 90 - 45 - 225
     assert ver(cliente, base["yogur"])["existencias"] == 7
     reloj(LUNES + timedelta(days=10))
-    assert (ver(cliente, base["jamon"])["existencias"], ver(cliente, base["jamon"])["estado"]) == (0, "sin_datos")
+    assert (ver(cliente, base["jamon"])["existencias"], ver(cliente, base["jamon"])["estado"]) == (0, "agotado")
 
 
 def test_la_plantilla_vale_para_las_semanas_sin_menu(cliente, reloj):
@@ -204,10 +204,69 @@ def test_comprar_suma_y_desmarcar_resta(cliente, base):
     assert cliente.patch(ruta, json={"hecho": True, "cantidad_comprada": 225}).json()["sumado"] == 225
     cliente.post("/api/compra/limpiar")
     assert ver(cliente, base["jamon"])["existencias"] == 325
-    # Un producto sin existencias de partida sigue sin datos
-    p = cliente.post("/api/compra", json={"articulo": "Pasta radiatori", "cantidad": "2 paquetes"}).json()
-    assert cliente.patch(f"/api/compra/{p['id']}", json={"hecho": True}).json()["sumado"] is None
-    assert ver(cliente, base["pasta"])["existencias"] is None
+
+
+def comprar(cliente, articulo, cantidad=None):
+    a = cliente.post("/api/compra", json={"articulo": articulo, "cantidad": cantidad}).json()
+    return f"/api/compra/{a['id']}"
+
+
+def test_comprar_sin_datos_inicia_las_existencias(cliente, base):
+    ruta = comprar(cliente, "Pasta radiatori", "2 paquetes")
+    a = cliente.patch(ruta, json={"hecho": True}).json()
+    assert (a["despensa"], a["sumado"]) == ("iniciado", 1000)
+    assert (ver(cliente, base["pasta"])["existencias"], ver(cliente, base["pasta"])["estado"]) == (1000, "ok")
+    assert cliente.patch(ruta, json={"hecho": True}).json()["despensa"] == "sin_cambios"
+    assert cliente.patch(ruta, json={"supermercado": "Dia"}).json()["despensa"] is None
+    # Desmarcarlo lo deja como estaba: sin datos, no agotado
+    assert cliente.patch(ruta, json={"hecho": False}).json()["despensa"] == "restado"
+    p = ver(cliente, base["pasta"])
+    assert (p["existencias"], p["estado"], p["en_cesta"]) == (None, "sin_datos", True)
+
+
+def test_comprar_lo_agotado_suma(cliente, base):
+    quedan(cliente, base["pasta"], 0)
+    [pendiente] = cliente.get("/api/compra").json()                           # ya estaba en la compra, solo
+    ruta = f"/api/compra/{pendiente['id']}"
+    a = cliente.patch(ruta, json={"hecho": True, "cantidad_comprada": 1000}).json()
+    assert (a["despensa"], a["sumado"], ver(cliente, base["pasta"])["estado"]) == ("sumado", 1000, "ok")
+    cliente.patch(ruta, json={"hecho": False})                                # había un recuento: vuelve a agotado
+    assert (ver(cliente, base["pasta"])["existencias"], ver(cliente, base["pasta"])["estado"]) == (0, "agotado")
+
+
+def test_comprar_sin_saber_cuanto(cliente, reloj):
+    m = producto(cliente, "Mandarina", racion_g=80, racion="1 mandarina")
+    ruta = comprar(cliente, "Mandarina", "1 malla")
+    a = cliente.patch(ruta, json={"hecho": True}).json()
+    assert (a["despensa"], a["sumado"], a["unidad"]) == ("sin_cantidad", None, "ud")
+    assert ver(cliente, m)["estado"] == "sin_datos"
+    a = cliente.patch(ruta, json={"cantidad_comprada": 12}).json()
+    assert (a["despensa"], a["sumado"], ver(cliente, m)["existencias"]) == ("iniciado", 12, 12)
+    otro = comprar(cliente, "Bombillas")
+    assert cliente.patch(otro, json={"hecho": True}).json()["despensa"] == "sin_producto"
+
+
+def test_estado_sin_consumo(cliente, reloj):
+    """Lo que el menú no gasta: a cero está agotado; con existencias, ok sin días; sin contar, sin datos."""
+    picos, mantequilla, huevos = (producto(cliente, n, racion_g=60, racion="1 ud") for n in ("Picos", "Mantequilla", "Huevos"))
+    p = quedan(cliente, picos, 0)
+    assert (p["consumo_diario"], p["dias_restantes"], p["estado"]) == (0, None, "agotado")
+    p = quedan(cliente, mantequilla, 3)
+    assert (p["existencias"], p["consumo_diario"], p["dias_restantes"], p["estado"]) == (3, 0, None, "ok")
+    assert "Sin consumo estimado" in cliente.get("/").text                    # lo que enseña la app en vez de los días
+    assert ver(cliente, huevos)["estado"] == "sin_datos"
+    assert [x["id"] for x in cliente.get("/api/despensa/alertas").json()] == [picos]
+    assert {x["id"]: x["estado"] for x in cliente.get("/api/productos").json()} == {
+        picos: "agotado", mantequilla: "ok", huevos: "sin_datos"}
+    [a] = cliente.get("/api/compra").json()                                   # pasa a la compra, como todo lo agotado
+    assert a["producto_id"] == picos
+    cliente.delete(f"/api/compra/{a['id']}")
+    assert not cliente.post(f"/api/productos/{picos}/cesta").json()["ya_estaba"]   # y con el botón
+    # Con días van antes que sin ellos; y con consumo_extra_semanal ya hay días
+    quedan(cliente, huevos, 70)
+    cliente.patch(f"/api/productos/{huevos}", json={"consumo_extra_semanal": 7})
+    assert [x["id"] for x in cliente.get("/api/despensa/existencias").json()] == [picos, huevos, mantequilla]
+    assert cliente.patch(f"/api/productos/{mantequilla}", json={"consumo_extra_semanal": 7}).json()["estado"] == "poco"
 
 
 def test_gramos_comprados():

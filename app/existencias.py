@@ -7,7 +7,8 @@
   `consumo_extra_semanal`, por `ajuste`. Cada toma se descuenta a su hora y el extra según pasa el tiempo. El cálculo
   es perezoso: al leerlas o cambiarlas se descuenta lo transcurrido desde `ultima_actualizacion`.
 - Del menú solo cuentan los ingredientes con `producto_id` y sin `comprar: false` (lo de fuera de casa no gasta).
-- Un producto sin existencias puestas a mano, o sin consumo, está «sin_datos»: no se inventa ni avisa.
+- Estado: sin existencias (nadie las ha contado ni se ha comprado) es «sin_datos»; a cero, «agotado», lo gaste el menú
+  o no; con existencias, «poco» u «ok» según los días que duren. Sin consumo no hay días (`dias_restantes` null): «ok».
 - Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso: `cesta_auto` guarda cuándo, y se borra
   cuando vuelve a haber (si se quita de la lista, no se vuelve a añadir hasta el próximo aviso).
 """
@@ -21,6 +22,7 @@ from .cantidades import (DICE_ENVASE, contable, clave, es_liquido, gramos_compra
 
 HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
 DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
+PRIMERA = "primera compra"   # existencias_motivo de lo que empezó sin datos, con una compra
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
           "envase_palabra", "existencias_g", "supermercado", "en_cesta", "consumo_extra_semanal", "aviso_dias", "ajuste", "envase",
@@ -119,7 +121,8 @@ def _vista(p: dict, gasto_semana: float, en_cesta: bool) -> dict:
     """El producto con sus existencias en su unidad, lo que duran y su estado."""
     diario, quedan = gasto_semana / DIAS, p["existencias_g"]
     dias = quedan / diario if diario and quedan is not None else None
-    estado = "sin_datos" if dias is None else "agotado" if dias <= 0 else "poco" if dias <= p["aviso_dias"] else "ok"
+    estado = ("sin_datos" if quedan is None else "agotado" if not en_unidad(p, quedan)   # 0, tal como se enseña
+              else "poco" if dias is not None and dias <= p["aviso_dias"] else "ok")
     return {**{k: v for k, v in p.items() if k not in ("existencias_g", "consumo_extra_g")},
             "existencias": en_unidad(p, quedan), "unidad": unidad_de(p), "envase_palabra": envase_palabra(p),
             "existencias_g": None if quedan is None else round(quedan), "unidad_peso": "ml" if es_liquido(p) else "g",
@@ -158,7 +161,7 @@ def ver_uno(c, ahora: datetime, id: int) -> dict:
 
 def por_urgencia(c, ahora: datetime) -> list[dict]:
     """Solo lo de las existencias, con lo que antes se acaba primero."""
-    filas = sorted(ver(c, ahora), key=lambda p: (URGENCIA[p["estado"]], p["dias_restantes"] or 0))
+    filas = sorted(ver(c, ahora), key=lambda p: (URGENCIA[p["estado"]], p["dias_restantes"] is None, p["dias_restantes"] or 0))
     return [{k: p[k] for k in CAMPOS} for p in filas]
 
 
@@ -222,32 +225,41 @@ def _anadir(c, ahora: datetime, p: dict):
 # --- compra ------------------------------------------------------------------------------------------------------
 def articulo(fila, productos: dict[int, dict]) -> dict:
     """Un artículo de la compra con lo que sumó a la despensa al comprarlo (`sumado`, en `unidad`). `unidad` es null
-    si su producto no lleva existencias."""
+    si no tiene producto."""
     d = dict(fila)
     p = productos.get(d["producto_id"])
     gramos = d.pop("sumado_g")
-    lleva = p is not None and p["existencias_g"] is not None
-    return {**d, "sumado": en_unidad(p, gramos) if lleva else None, "unidad": unidad_de(p) if lleva else None,
-            "envase_palabra": envase_palabra(p) if lleva else None}
+    return {**d, "sumado": en_unidad(p, gramos) if p else None, "unidad": unidad_de(p) if p else None,
+            "envase_palabra": envase_palabra(p) if p else None}
 
 
-def comprado(c, ahora: datetime, id: int, hecho: bool, cantidad: float | None) -> None:
+def comprado(c, ahora: datetime, id: int, hecho: bool, cantidad: float | None) -> str:
     """Al marcar un artículo, suma lo comprado a su producto; al desmarcarlo o corregir la cantidad (en la unidad del
-    producto), deshace lo que sumó. Un producto sin existencias de partida sigue sin datos. Sin commit."""
+    producto), deshace lo que sumó. Si no había existencias puestas, empiezan con lo comprado (y al desmarcarlo vuelve a
+    estar sin datos). Sin commit. Devuelve qué ha pasado: sumado, iniciado (no había datos), restado, sin_cantidad (no
+    se sabe cuánto es), sin_producto o sin_cambios."""
     productos = poner_al_dia(c, ahora)
     fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()   # ya dentro de la transacción
     p = productos.get(fila["producto_id"]) if fila else None
-    if not p or p["existencias_g"] is None:
-        return
-    antes = fila["sumado_g"]
+    if not p:
+        return "sin_producto"
+    antes, habia = fila["sumado_g"], p["existencias_g"]
     if not hecho:
         suma = None
     elif cantidad is not None:
         suma = cantidad * factor(p)
     else:
         suma = antes if fila["hecho"] else gramos_comprados(fila["cantidad"], p)
+    if hecho and (suma is None or habia is None and not suma):
+        return "sin_cantidad"
     if suma == antes:
-        return
-    c.execute("UPDATE productos SET existencias_g = MAX(0, existencias_g + ?), existencias_motivo = 'compra' "
-              "WHERE id = ?", ((suma or 0) - (antes or 0), p["id"]))
+        return "sin_cambios"
+    quedan = max(0, (habia or 0) + (suma or 0) - (antes or 0))
+    # PRIMERA: todo lo que hay viene de compras, sin ningún recuento; si se deshacen, no es que se haya agotado
+    motivo = PRIMERA if habia is None or habia > 0 and p["existencias_motivo"] == PRIMERA else "compra"
+    if not hecho and not quedan and motivo == PRIMERA:
+        quedan = motivo = None
+    c.execute("UPDATE productos SET existencias_g = ?, ultima_actualizacion = ?, existencias_motivo = ? WHERE id = ?",
+              (quedan, ahora.isoformat(timespec="seconds"), motivo, p["id"]))
     c.execute("UPDATE compra SET sumado_g = ? WHERE id = ?", (suma, id))
+    return "restado" if not hecho else "iniciado" if habia is None else "sumado"
