@@ -520,3 +520,7 @@ def test_cantidad_de_lo_comido(cliente):
                                                         {"texto": "200 g", "raciones": 1.33}]}).json()
     c = cliente.post("/api/comidas", json={"plato_id": p["id"], "raciones": 1.33}).json()
     assert (c["descripcion"], c["cantidad"]) == ("Pasta", "200 g")
+    c = cliente.post("/api/comidas", json={"descripcion": "Huevos fritos", "cantidad": "2 huevos", "kcal": 180,
+                                           "proteina": 13, "hidratos": 0, "grasa": 14}).json()
+    assert c["cantidad"] == "2 huevos"
+    assert cliente.patch(f"/api/comidas/{c['id']}", json={"cantidad": "3 huevos"}).json()["cantidad"] == "3 huevos"

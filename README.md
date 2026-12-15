@@ -34,7 +34,7 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - `GET|PATCH /api/perfil` (nacimiento, sexo, altura_cm, actividad, objetivo, ritmo_kg_semana, dias_entreno 0=lunes,
   proteina_g_kg, grasa_g_kg, notas)
-- `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>` (con `plato_id` o `producto_id`, la app guarda aparte la `cantidad`: la porción del plato, «150 g de pasta», o los gramos)
+- `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>` (`cantidad` aparte: «2 huevos», «175 g de pasta»; con `plato_id` o `producto_id`, si no se da, la porción del plato o los gramos)
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
 - Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
   `PUT|DELETE /api/productos/<id>`, `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el

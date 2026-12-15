@@ -74,6 +74,7 @@ class Comida(BaseModel):
     unidades: float | None = Field(None, gt=0, le=50)
     plato_id: int | None = None
     raciones: float | None = Field(None, gt=0, le=10)
+    cantidad: str | None = Field(None, max_length=60)   # «175 g de pasta», «2 huevos»; con plato o producto, sola
     cuando: datetime | None = None      # por defecto, ahora (hora de Madrid)
     nota: str | None = Field(None, max_length=500)
 
@@ -84,6 +85,7 @@ class CambioComida(BaseModel):
     proteina: float | None = Field(None, ge=0, le=1000)
     hidratos: float | None = Field(None, ge=0, le=2000)
     grasa: float | None = Field(None, ge=0, le=1000)
+    cantidad: str | None = Field(None, max_length=60)
     cuando: datetime | None = None
     nota: str | None = Field(None, max_length=500)
 
@@ -220,7 +222,7 @@ def apuntar_comida(comida: Comida):
         cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota, cantidad) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (_local(comida.cuando), descripcion.strip(), macros["kcal"], macros["proteina"],
-                         macros["hidratos"], macros["grasa"], comida.nota, cantidad))
+                         macros["hidratos"], macros["grasa"], comida.nota, comida.cantidad or cantidad))
         c.commit()
         return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (cur.lastrowid,)).fetchone())
 
