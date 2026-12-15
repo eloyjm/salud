@@ -1,25 +1,9 @@
-import importlib
 from datetime import date, timedelta
-
-import pytest
-from fastapi.testclient import TestClient
 
 from app import calculos
 
 PERFIL = {"nacimiento": "1993-05-10", "sexo": "hombre", "altura_cm": 180, "actividad": "moderado",
           "objetivo": "definir", "dias_entreno": [0, 2, 4]}
-
-
-@pytest.fixture
-def cliente(tmp_path, monkeypatch):
-    import httpx
-    from app import cocina
-    # nunca a internet: Open Food Facts no tiene nada salvo que un test diga otra cosa
-    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(lambda req: httpx.Response(404, json={})))
-    monkeypatch.setenv("SALUD_DATOS", str(tmp_path))
-    import app.main
-    importlib.reload(app.main)
-    return TestClient(app.main.app)
 
 
 def test_pagina_y_salud(cliente):
@@ -220,7 +204,7 @@ def test_probados_pasan_a_gustos(cliente):
 
 
 def test_sumar_cantidades():
-    from app.cocina import sumar_cantidades
+    from app.cantidades import sumar_cantidades
     assert sumar_cantidades({"150 g": 9}) == "1,35 kg"
     assert sumar_cantidades({"200 ml": 2, "1 lata": 3, "2": 2}) == "400 ml + 4 + 1 lata ×3"
     assert sumar_cantidades({"una pizca": 1}) == "una pizca"
@@ -370,7 +354,7 @@ def test_porciones_de_plato(cliente):
 
 
 def test_compra_en_envases(cliente):
-    from app.cocina import gramos_en, envase_de
+    from app.cantidades import envase_de, gramos_en
     assert gramos_en("6 lonchas (~90 g)") == 90 and gramos_en("1 l") == 1000 and gramos_en("4 x 120 g") == 480
     assert envase_de("4 x 120 g") == {"envase": "pack de 4", "envase_g": 480}
     jamon = cliente.post("/api/productos", json={"nombre": "Jamón cocido extra", "kcal": 100, "proteina": 20,
@@ -395,7 +379,7 @@ def test_compra_en_envases(cliente):
 
 
 def test_compra_unidades():
-    from app.cocina import para_comprar
+    from app.cantidades import para_comprar
     leche = {"racion": "1 vaso (250 ml)", "racion_g": 250, "envase": "brick de 1 l", "envase_g": 1000}
     assert para_comprar("Leche", 3250, leche) == "4 × brick de 1 l · necesitas ~3,2 l"
     pasta = {"racion": "1 ración en crudo (150 g)", "racion_g": 150, "envase": "paquete de 500 g", "envase_g": 500}

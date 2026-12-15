@@ -17,12 +17,20 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 - **Macros**: proteína 2 g/kg y grasa 0,8 g/kg (cambiables en el perfil); los hidratos, lo que queda.
 - **Peso**: media de los pesajes de los últimos 7 días.
 
+## Las existencias (`app/existencias.py`)
+
+Se descuentan solas con el menú de la semana (o la plantilla más reciente si esa semana no tiene), cada toma a su hora, más
+el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y sin `comprar: false`: lo que se come fuera no gasta.
+Hasta que no se indica cuánto queda de un producto, está «sin datos», aunque se compre; tampoco avisa si no tiene consumo.
+
 ## Cómo está hecho
 
 | Fichero | Qué hace |
 |---|---|
 | `app/main.py` | FastAPI: la página y la API. SQLite en `datos/salud.db` (perfil, comidas, pesos, días) |
 | `app/cocina.py` | Gustos, despensa (con Open Food Facts por código de barras), platos, menús, lista de la compra y probados |
+| `app/existencias.py` | Lo que queda de cada producto, lo que dura según el menú, las alertas, la cesta y lo que suma cada compra |
+| `app/cantidades.py` | Cantidades escritas («4 × paquete de 225 g», «medio paquete», «2 yogures») a gramos y al revés |
 | `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
 | `app/entrenos.py` | Las sesiones de openGym (token de solo lectura `SALUD_OPENGYM_TOKEN` en `~/.config/salud/salud.env`): días de entreno reales, series por músculo |
 | `scripts/instalar-opengym.sh` | Instala openGym (versión fija, sin Docker): API como servicio de usuario, web con nginx en 127.0.0.1:8500, tailnet :10004 |
@@ -42,7 +50,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   a `datos/fotos/productos`; es una caché fuera de la copia), `GET /api/productos/<id>/fotos-candidatas` (busca en Open Food Facts por nombre y marca),
   `PUT /api/productos/<id>/foto` ({url} de una candidata) y `POST /api/productos/<id>/foto` (cuerpo: la imagen),
   `POST /api/productos/fotos` (baja las que falten); cada
-  producto lleva `supermercado` (Dia, Mercadona, Mas, HSN o null, «Donde sea»; `PATCH /api/productos/<id>` cambia solo eso, y
+  producto lleva `supermercado` (Dia, Mercadona, Mas, HSN o null, «Donde sea»; `PATCH /api/productos/<id>` lo cambia sin tocar lo demás, y
   el `PUT` sin él lo conserva), `envase` y `envase_g` (cómo se compra; de Open Food Facts si tiene código) y `categoria` (proteina, lacteos, cereales, fruta_verdura, snacks, bebidas, salsas, otros; si no se
   da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos` (con `tipo`: desayuno, primero, principal, acompanamiento, postre, merienda;
   si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se
@@ -50,6 +58,13 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `comprar`; al leerlos, `faltan`: los ingredientes que están en la compra por comprar, para «Disponibles»), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
   `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `queda`: pendiente pero aún queda algo, no quita recetas de disponibles; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
   `POST /api/compra/desde-menu/<id>` (suma gramos por producto y redondea a envases: «4 × paquete de 225 g · necesitas 50 lonchas» y hereda el supermercado del producto); `GET|POST /api/probados` (con valoración pasa a gustos)
+- Existencias (en la `unidad` del producto: g, ml o ud): `GET /api/despensa/existencias` (lo que antes se acaba, primero) y
+  `GET /api/despensa/alertas` (solo `poco` y `agotado`); cada producto, también en `GET /api/productos`, con `existencias`,
+  `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes`, `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.
+  `PUT /api/productos/<id>/existencias` ({existencias} o {delta}, y `motivo`); `PATCH /api/productos/<id>` (`unidad`,
+  `consumo_extra_semanal`, `aviso_dias`, `ajuste`, `supermercado`); `POST /api/productos/<id>/cesta` (lo que falta para 7 días,
+  en envases; si ya está pendiente, ese artículo con `ya_estaba`). `PATCH /api/compra/<id>` con `hecho` suma lo comprado
+  (`cantidad_comprada` o lo que diga la cantidad) y al desmarcarlo lo resta; `sumado` dice cuánto
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
 - Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`

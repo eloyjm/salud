@@ -178,6 +178,28 @@
   .prod .mar { font-size: 12px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .prod .dat { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: var(--suave); }
   .prod .dat b { color: var(--texto); }
+  .stock { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--suave); --c: var(--tenue); }
+  .stock.ok { --c: var(--acento); } .stock.poco { --c: var(--hc); } .stock.agotado { --c: var(--falta); }
+  .stock i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--c); margin-right: 3px; }
+  .stock i.si { background: var(--c); }
+  .stock i:last-child { margin-right: 0; }
+  .stock b { color: var(--c); font-weight: 650; }
+  .stock.sin_datos b { color: var(--suave); font-weight: 500; }
+  .prod .stock { margin-top: 7px; }
+  .prod .cesta { display: block; width: 100%; margin-top: 8px; padding: 7px 4px; border-radius: 10px; border: 1px solid var(--linea); background: var(--fondo);
+                 color: var(--texto); font: inherit; font-size: 12.5px; font-weight: 600; text-align: center; }
+  .prod button.cesta { cursor: pointer; }
+  .prod span.cesta { background: var(--acento-suave); color: var(--acento); border-color: transparent; }
+  .existencias { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 16px; padding: 12px 14px; margin-bottom: 14px; }
+  .existencias p { margin: 4px 0 0; font-size: 13px; color: var(--suave); }
+  .existencias .enlace { border: 0; background: none; color: var(--acento); font: inherit; font-size: 14px; font-weight: 600; padding: 4px 0; cursor: pointer; }
+  .existencias .boton { width: 100%; margin-top: 10px; }
+  .existencias label { display: block; font-size: 12.5px; color: var(--suave); margin-top: 10px; }
+  .existencias .formu { align-items: end; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .existencias label .campo { min-width: 0; margin-top: 4px; background: var(--fondo); }
+  .paso { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; margin-top: 4px; }
+  .paso button { border: 1px solid var(--linea); border-radius: 12px; background: var(--fondo); color: var(--texto); font-size: 20px; cursor: pointer; }
+  .paso .campo { margin: 0 !important; }
   .etq { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--prot) 14%, transparent); color: var(--prot); }
   .cat-proteina { --c: #fde8e4; } .cat-lacteos { --c: #e6f0fb; } .cat-cereales { --c: #fbf0dc; } .cat-fruta_verdura { --c: #e5f4e7; }
   .cat-snacks { --c: #f6e6f2; } .cat-bebidas { --c: #e2f3f5; } .cat-salsas { --c: #fbf5d9; } .cat-otros { --c: #efeeea; }
@@ -301,6 +323,7 @@
 #compra .queda { border: 1px solid var(--linea); background: none; color: var(--suave); font: inherit; font-size: 12px;
   border-radius: 99px; padding: 1px 9px; margin-top: 4px; cursor: pointer; }
 #compra .queda.si { background: var(--acento-suave); border-color: transparent; color: var(--acento); font-weight: 600; }
+#compra li.hecho .queda { text-decoration: none; display: inline-block; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
 </head>
@@ -580,6 +603,20 @@ const emojiPlato = (nombre) => (EMOJI_PLATO.find(([k]) => sinTilde(nombre).inclu
 // «1 yogur (120 g)»; Open Food Facts a veces trae «1 portion (120 g)» o «120 g»: entonces «1 ración · 120 g»
 const racionTxt = (p) => !p.racion_g ? (p.racion || "") : p.racion && !/\d\s*g\b|portion|serving/i.test(p.racion)
   ? `${p.racion} · ${n(p.racion_g)} g` : `1 ración · ${n(p.racion_g)} g`;
+// Existencias: 5 puntos sobre 14 días y lo que dura
+const ESTADOS = { agotado: 0, poco: 1, ok: 2, sin_datos: 3 };
+const seAcaba = (p) => p.estado === "poco" || p.estado === "agotado";
+const dura = (p) => p.estado === "sin_datos" ? "Sin datos" : p.estado === "agotado" ? "Agotado" : p.dias_restantes < 1 ? "Menos de 1 día"
+  : p.dias_restantes > 60 ? "Más de 60 días" : `≈ ${n(p.dias_restantes)} ${n(p.dias_restantes) === "1" ? "día" : "días"}`;
+const puntosStock = (p) => {
+  const llenos = ["sin_datos", "agotado"].includes(p.estado) ? 0 : Math.min(5, Math.max(1, Math.round(p.dias_restantes / 14 * 5)));
+  return `<div class="stock ${p.estado}"><span aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < llenos ? "si" : ""}"></i>`).join("")}</span><b>${dura(p)}</b></div>`; };
+const conUnidad = (x, u) => u !== "ud" && x >= 1000 ? `${(x / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${u === "g" ? "kg" : "l"}` : `${d1(x)} ${u}`;
+async function aLaCesta(id) {
+  const a = await enviar(`/api/productos/${id}/cesta`, "POST").catch(() => null);
+  avisar(!a ? "No se ha podido añadir" : a.ya_estaba ? "Ya estaba en la cesta" : `En la cesta${a.cantidad ? `: ${a.cantidad.split(" · ")[0]}` : ""}`);
+  return a;
+}
 const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="" loading="lazy"></div>`
   : `<div class="img sin cat-${p.categoria || "otros"} ${clase}"><span class="ph">${CATS[p.categoria || "otros"][1]}</span></div>`;
 
@@ -616,9 +653,10 @@ async function pintarCocina() {
   const ps = await api("/api/productos");
   window._productos = ps;
   const presentes = Object.keys(CATS).filter((c) => ps.some((p) => (p.categoria || "otros") === c));
-  if (filtro !== "todo" && filtro !== "prot" && !presentes.includes(filtro)) filtro = "todo";
+  if (!["todo", "prot", "acaba"].includes(filtro) && !presentes.includes(filtro)) filtro = "todo";
   el.innerHTML = `<input class="buscar" id="buscar" type="search" placeholder="Buscar en la despensa" value="${esc(busqueda)}" autocomplete="off">
-    <div class="filtros" id="filtros"><button data-f="todo">Todo</button><button data-f="prot">💪 Proteína alta</button>${
+    <div class="filtros" id="filtros"><button data-f="todo">Todo</button><button data-f="acaba">⏳ Se acaba (${
+      ps.filter(seAcaba).length})</button><button data-f="prot">💪 Proteína alta</button>${
       presentes.map((c) => `<button data-f="${c}">${CATS[c][1]} ${CATS[c][0]}</button>`).join("")}</div><div id="rejilla"></div>`;
   $("buscar").addEventListener("input", (e) => { busqueda = e.target.value; pintarRejilla(); });
   $("filtros").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; filtro = b.dataset.f; pintarRejilla(); });
@@ -628,17 +666,21 @@ function pintarRejilla() {
   const ps = window._productos || [];
   document.querySelectorAll("#filtros button").forEach((b) => b.classList.toggle("activo", b.dataset.f === filtro));
   const q = sinTilde(busqueda.trim());
-  const vis = ps.filter((p) => (filtro === "todo" || (filtro === "prot" ? protAlta(p) : (p.categoria || "otros") === filtro))
-    && (!q || sinTilde(`${p.nombre} ${p.marca || ""}`).includes(q)));
+  const vis = ps.filter((p) => (filtro === "todo" || (filtro === "prot" ? protAlta(p) : filtro === "acaba" ? seAcaba(p) : (p.categoria || "otros") === filtro))
+    && (!q || sinTilde(`${p.nombre} ${p.marca || ""}`).includes(q)))
+    .sort((a, b) => ESTADOS[a.estado] - ESTADOS[b.estado] || (a.dias_restantes || 0) - (b.dias_restantes || 0));   // lo urgente, arriba
   $("rejilla").innerHTML = !ps.length ? `<div class="tarjeta"><p class="vacio">La despensa está vacía. Mándale a Jarvis una foto de la etiqueta o del
       código de barras de algo que comas a menudo: se guarda aquí con su foto y sus macros.</p></div>`
-    : !vis.length ? `<p class="vacio">Nada con ese filtro.</p>`
-    : `<div class="rejilla">${vis.map((p) => `<button class="prod" data-prod="${p.id}">${fotoProd(p)}<div class="info">
+    : !vis.length ? `<p class="vacio">${filtro === "acaba" && !q ? "Ningún producto está a punto de acabarse." : "Nada con ese filtro."}</p>`
+    : `<div class="rejilla">${vis.map((p) => `<div class="prod" role="button" tabindex="0" data-prod="${p.id}">${fotoProd(p)}<div class="info">
         <div class="nom">${esc(p.nombre)}</div><div class="mar">${esc(p.marca || CATS[p.categoria || "otros"][0])}</div>
         <div class="dat"><span><b class="num">${n(p.kcal)}</b> kcal</span>${protAlta(p) ? `<span class="etq">${n(p.proteina)} g prot</span>`
-          : `<span>${n(p.proteina)} g P</span>`}</div></div></button>`).join("")}</div>`;
+          : `<span>${n(p.proteina)} g P</span>`}</div>${puntosStock(p)}${!seAcaba(p) ? "" : p.en_cesta ? `<span class="cesta">✓ En la cesta</span>`
+          : `<button class="cesta" data-cesta="${p.id}">Añadir a la cesta</button>`}</div></div>`).join("")}</div>`;
 }
+$("cocina").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".prod")) e.target.click(); });
 $("cocina").addEventListener("click", (e) => {
+  const ce = e.target.closest("[data-cesta]"); if (ce) { ce.disabled = true; return aLaCesta(ce.dataset.cesta).then(pintarCocina); }
   const pr = e.target.closest("[data-prod]"); if (pr) return hojaProducto((window._productos || []).find((p) => p.id == pr.dataset.prod));
   const pl = e.target.closest("[data-plato]"); if (pl) return hojaPlato((window._platos || []).find((p) => p.id == pl.dataset.plato), +pl.dataset.raciones || null);
   const d = e.target.closest("[data-dia]"); if (d) { diaMenu = +d.dataset.dia; pintarCocina(); }
@@ -732,6 +774,19 @@ function hojaProducto(p) {
         <div class="rapidas" id="super-prod">${SUPERMERCADOS.map(([s, t]) => `<button data-s="${s || ""}" class="${(p.supermercado || null) === s ? "activo" : ""}">${esc(t)}</button>`).join("")}</div></div>
       <div id="candidatas"></div>
     </div>
+    <div class="existencias">
+      <div class="fila entre">${puntosStock(p)}<button class="enlace" id="editar-stock">Editar</button></div>
+      <p>${p.existencias == null ? "Indica cuánto queda para estimar lo que dura." : `Quedan ${conUnidad(p.existencias, p.unidad)}`}${
+        p.consumo_diario ? `${p.existencias == null ? "" : " ·"} Consumo: ${conUnidad(p.consumo_diario, p.unidad)} al día` : p.existencias == null ? "" : " · Sin consumo en el menú"}</p>
+      <form id="form-stock" hidden>
+        <label>Existencias<div class="paso"><button type="button" data-paso="-1" aria-label="Quitar">−</button><div class="campo"><input id="st-quedan" type="number" inputmode="decimal"
+          min="0" step="any" value="${p.existencias ?? ""}" placeholder="Cantidad"><span>${p.unidad}</span></div><button type="button" data-paso="1" aria-label="Añadir">+</button></div></label>
+        <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${p.unidad}</span></div></label>
+        <label>Avisar cuando queden menos de<div class="campo"><input id="st-aviso" type="number" inputmode="decimal" min="0" max="60" step="any" value="${p.aviso_dias}"><span>días</span></div></label></div>
+        <div class="formu"><button type="button" class="boton suave" id="st-acabado">Se ha acabado</button><button class="boton">Guardar</button></div>
+      </form>
+      ${p.en_cesta ? `<p style="color:var(--acento);font-weight:600">✓ En la cesta</p>` : `<button class="boton suave" id="st-cesta">Añadir a la cesta</button>`}
+    </div>
     <h3>Por 100 g</h3>${cuadros(p)}
     ${[p.azucares != null && `Azúcares ${d1(p.azucares)} g`, p.fibra != null && `Fibra ${d1(p.fibra)} g`, p.sal != null && `Sal ${d1(p.sal)} g`]
       .filter(Boolean).length ? `<div class="pildoras" style="margin:-4px 0 12px">${[p.azucares != null && `Azúcares <b>${d1(p.azucares)} g</b>`,
@@ -746,6 +801,33 @@ function hojaProducto(p) {
     document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", x === b)); total(); };
   $("gramos").oninput = (e) => { gramos = +e.target.value || 0; document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", +x.dataset.g === gramos)); total(); };
   $("apuntar-prod").onclick = () => gramos > 0 && apuntar({ producto_id: p.id, gramos });
+  // Existencias: recuento, consumo fuera del menú y aviso
+  const editando = () => { $("form-stock").hidden = !$("form-stock").hidden; $("editar-stock").textContent = $("form-stock").hidden ? "Editar" : "Cerrar"; };
+  const guardarStock = async (existencias, ajustes) => {
+    try {
+      if (ajustes) Object.assign(p, await enviar(`/api/productos/${p.id}`, "PATCH", ajustes));
+      if (existencias != null) Object.assign(p, await enviar(`/api/productos/${p.id}/existencias`, "PUT", { existencias, motivo: "recuento" }));
+    } catch { return avisar("No se ha podido guardar"); }
+    avisar("Existencias guardadas"); hojaProducto(p);
+    if (!$("p-cocina").hidden) pintarCocina();
+  };
+  $("editar-stock").onclick = editando;
+  $("form-stock").onclick = (e) => {
+    const b = e.target.closest("[data-paso]"); if (!b) return;
+    const paso = p.unidad === "ud" ? 1 : p.envase_g || p.racion_g || 100;   // un envase (o una unidad) cada vez
+    $("st-quedan").value = Math.max(0, +((+$("st-quedan").value || 0) + b.dataset.paso * paso).toFixed(2));
+  };
+  $("form-stock").onsubmit = (e) => {
+    e.preventDefault();
+    const q = $("st-quedan").value;   // solo si ha cambiado: guardar otra cosa no es un recuento
+    guardarStock(q !== "" && +q !== p.existencias ? +q : null, { consumo_extra_semanal: +$("st-extra").value || 0, aviso_dias: +$("st-aviso").value || 0 });
+  };
+  $("st-acabado").onclick = () => guardarStock(0);
+  if ($("st-cesta")) $("st-cesta").onclick = async () => {
+    if (!await aLaCesta(p.id)) return;
+    p.en_cesta = true; hojaProducto(p);
+    if (!$("p-cocina").hidden) pintarCocina();
+  };
   $("mas-prod").onclick = () => { $("acciones-prod").hidden = !$("acciones-prod").hidden; };
   $("super-prod").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -893,7 +975,7 @@ async function pintarSuplementos() {
 // --- compra ----------------------------------------------------------------------------------------------------
 const SUPERMERCADOS = [["Dia", "Dia"], ["Mercadona", "Mercadona"], ["Mas", "Mas"], ["HSN", "HSN (online)"], [null, "Donde sea"]];
 async function pintarCompra() {
-  const lista = await api("/api/compra");
+  const lista = window._compra = await api("/api/compra");
   const quedan = lista.filter((a) => !a.hecho).length;
   $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : "Todo comprado") : "";
   // «4 × brick de 1 l · necesitas ~3,1 l»: lo que se coge del súper a la derecha; lo que hace falta, debajo
@@ -901,7 +983,8 @@ async function pintarCompra() {
     const [coger, necesitas] = (a.cantidad || "").split(" · necesitas ");
     return `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
-    <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}${a.hecho ? ""
+    <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}${a.hecho ? (a.unidad
+      ? `<button class="queda ${a.sumado ? "si" : ""}" data-sumado="${a.id}">${a.sumado != null ? `+${conUnidad(a.sumado, a.unidad)} en la despensa` : "Indicar cantidad comprada"}</button>` : "")
       : `<button class="queda ${a.queda ? "si" : ""}" data-queda="${a.id}" data-si="${a.queda ? 1 : ""}">${a.queda ? "✓ Aún queda algo" : "¿Aún queda algo?"}</button>`}</span>
     <span class="der coger">${esc(coger || "")}</span></li>`; };
   // Arriba lo que falta, por supermercado; lo comprado, todo junto al final
@@ -917,7 +1000,21 @@ $("compra").addEventListener("click", async (e) => {
   const q = e.target.closest("[data-queda]");
   if (q) { await enviar(`/api/compra/${q.dataset.queda}`, "PATCH", { queda: !q.dataset.si }); return pintarCompra(); }
   const b = e.target.closest("[data-compra]"); if (!b) return;
-  await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho }); pintarCompra();
+  const a = await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho });
+  if (a.sumado) avisar(`Despensa: +${conUnidad(a.sumado, a.unidad)}`);
+  pintarCompra();
+});
+$("compra").addEventListener("click", (e) => {   // corregir lo que ha sumado a la despensa
+  const b = e.target.closest("[data-sumado]"); if (!b) return;
+  const a = window._compra.find((x) => x.id == b.dataset.sumado);
+  abrirHoja(`<h2>${esc(a.articulo)}</h2><form id="form-sumado"><h3 style="margin-top:14px">Cantidad comprada</h3>
+    <div class="campo"><input id="sumado" type="number" inputmode="decimal" min="0" step="any" required value="${a.sumado ?? ""}"><span>${a.unidad}</span></div>
+    <button class="boton grande" style="margin-top:14px">Guardar</button></form>`);
+  $("form-sumado").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await enviar(`/api/compra/${a.id}`, "PATCH", { cantidad_comprada: +$("sumado").value }); } catch { return avisar("No se ha podido guardar"); }
+    cerrarHoja(); avisar("Existencias actualizadas"); pintarCompra();
+  };
 });
 $("anadir").addEventListener("submit", async (e) => {
   e.preventDefault();
