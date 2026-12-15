@@ -207,7 +207,9 @@
   .dias button.hoy:not(.activo) { outline: 2px solid var(--acento); outline-offset: -2px; }
   .toma { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--linea); }
   .toma:first-of-type { border-top: 0; }
-  .toma .tit { flex: 1; } .toma small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  .toma .tit { flex: 1; }
+  .mas-toma { width: 34px; height: 34px; border-radius: 50%; background: var(--acento-suave); color: var(--acento); display: grid;
+              place-items: center; font-size: 20px; font-weight: 700; flex: none; } .toma small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em;
                text-transform: uppercase; color: var(--tenue); }
 
   /* hoja inferior */
@@ -450,11 +452,24 @@ async function pintarHoy() {
   for (const c of r.comidas) {
     const m = momentoDe(c.cuando.slice(11, 16));
     if (m !== previo) { html += `${previo ? "</ul>" : ""}<div class="momento">${m}</div><ul class="lista">`; previo = m; }
-    html += `<li><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${n(c.proteina)} · H ${
+    html += `<li data-comida="${c.id}" style="cursor:pointer"><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${n(c.proteina)} · H ${
       n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`;
   }
+  window._comidas = r.comidas;
   $("comidas").innerHTML = html ? html + "</ul>" : `<p class="vacio">Nada apuntado. Cuéntaselo a Jarvis (o mándale una foto del plato) o pulsa <b>+</b> para apuntarlo aquí.</p>`;
 }
+// Tocar una comida: ver sus macros y borrarla (si se apuntó sin querer)
+$("comidas").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-comida]"); if (!li) return;
+  const c = (window._comidas || []).find((x) => x.id == li.dataset.comida); if (!c) return;
+  abrirHoja(`<h2>${esc(c.descripcion)}</h2><p class="vacio" style="margin:4px 0 14px">${mayus(fechaLarga(c.cuando.slice(0, 10)))} · ${
+      c.cuando.slice(11, 16)}</p>${cuadros(c)}${c.nota ? `<p class="vacio" style="margin:0 0 12px">${esc(c.nota)}</p>` : ""}
+    <p class="vacio" style="margin:0 0 12px">Para cambiar la cantidad, bórrala y apúntala de nuevo, o díselo a Jarvis («eran 200 g, no 150»).</p>
+    <button class="boton grande" id="borrar-comida" style="background:var(--grasa)">Borrar esta comida</button>`);
+  $("borrar-comida").onclick = async () => {
+    await enviar(`/api/comidas/${c.id}`, "DELETE"); cerrarHoja(); avisar("Borrada"); pintarHoy();
+  };
+});
 $("supl").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-supl]"); if (!b) return;
   b.classList.toggle("si");
@@ -590,13 +605,14 @@ async function pintarMenu(el) {
     <div class="tarjeta"><div class="resumen" style="grid-template-columns:110px 1fr"><div class="anillo" style="width:110px;height:110px">${anillo(tot.kcal || 0, o.kcal, 110, true)}</div>
       <div>${macro("Proteína", tot.proteina || 0, o.proteina, "var(--prot)")}${macro("Hidratos", tot.hidratos || 0, o.hidratos, "var(--hc)")}${
         macro("Grasa", tot.grasa || 0, o.grasa, "var(--grasa)")}</div></div>
-      <div class="pildoras"><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
+      <div class="pildoras"><span class="pildora">Planeado</span><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
         r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>` : ""}</div></div>
-    <div class="tarjeta">${tomas.length ? tomas.map((t) => { const p = porId[t.plato_id];
+    <div class="tarjeta"><h2>Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>¿Lo has comido? Toca +</small></h2>${tomas.length ? tomas.map((t) => { const p = porId[t.plato_id];
       return `<div class="toma" ${p ? `data-plato="${p.id}" style="cursor:pointer"` : ""}><span class="emo icono" style="width:44px;height:44px;font-size:22px;border-radius:12px">${
         emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit"><small>${MOMENTO[t.momento]}</small>${esc(t.plato || t.descripcion)}${
         t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
-        p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span></div>`; }).join("")
+        p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span>${
+        p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")
       : `<p class="vacio">Nada planeado este día.</p>`}</div>
     <button class="boton suave" style="width:100%" data-a-compra="${m.id}">🛒 Pasar el menú a la compra</button>`;
 }
@@ -668,10 +684,10 @@ function hojaPlato(p) {
     ${p.ingredientes.length ? `<h3>Ingredientes</h3><ul class="lista" style="margin-bottom:12px">${p.ingredientes.map((i) => `<li><span class="tit">${esc(i.nombre)}</span>
       <span class="der">${esc(i.cantidad || "")}</span></li>`).join("")}</ul>` : ""}
     ${p.preparacion ? `<h3>Preparación</h3><p style="margin:0 0 12px;font-size:14px;white-space:pre-line">${esc(p.preparacion)}</p>` : ""}
-    <h3>Apuntar</h3><div class="rapidas" id="raciones">${[0.5, 1, 1.5, 2].map((r) => `<button data-r="${r}" class="${r === 1 ? "activo" : ""}">${
+    <h3>¿Cuánto has comido?</h3><div class="rapidas" id="raciones">${[0.5, 1, 1.5, 2].map((r) => `<button data-r="${r}" class="${r === 1 ? "activo" : ""}">${
       r === 0.5 ? "½ ración" : r === 1 ? "1 ración" : `${d1(r)} raciones`}</button>`).join("")}</div>
     <div class="total"><span>Total</span><span id="total-plato"></span></div>
-    <button class="boton grande" id="apuntar-plato">Apuntar${fecha !== hoyISO() ? ` el ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</button>`);
+    <button class="boton grande" id="apuntar-plato">Apuntar como comido${fecha !== hoyISO() ? ` el ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</button>`);
   const total = () => { $("total-plato").innerHTML = `<b class="num">${n(p.kcal * raciones)}</b> kcal · ${n(p.proteina * raciones)} g prot.`; };
   total();
   $("raciones").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; raciones = +b.dataset.r;
