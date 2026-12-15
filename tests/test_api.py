@@ -436,3 +436,66 @@ def test_buscar_elegir_y_subir_foto(cliente, monkeypatch, tmp_path):
     assert cliente.post(f"/api/productos/{p['id']}/foto", content=b"x", headers={"content-type": "text/plain"}).status_code == 415
     monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(lambda req: httpx.Response(503)))
     assert cliente.get(f"/api/productos/{p['id']}/fotos-candidatas").status_code == 503
+
+
+def test_compra_por_supermercado(cliente):
+    base = {"kcal": 100, "proteina": 10, "hidratos": 5, "grasa": 2}
+    jamon = cliente.post("/api/productos", json={"nombre": "Jamón", **base, "supermercado": "Dia"}).json()
+    leche = cliente.post("/api/productos", json={"nombre": "Leche", **base}).json()
+    assert jamon["supermercado"] == "Dia" and leche["supermercado"] is None
+    assert cliente.post("/api/productos", json={"nombre": "X", **base, "supermercado": "Lidl"}).status_code == 422
+    plato = cliente.post("/api/platos", json={"nombre": "Desayuno", **base, "ingredientes": [
+        {"nombre": "Jamón cocido", "cantidad": "90 g", "producto_id": jamon["id"]},
+        {"nombre": "leche", "cantidad": "200 ml"}, {"nombre": "Pan", "cantidad": "1 barra"}]}).json()
+    m = cliente.post("/api/menus", json={"nombre": "S", "dias": [[{"momento": "desayuno",
+                                                                   "plato_id": plato["id"]}]]}).json()
+
+    def lista():
+        return {a["articulo"]: a["supermercado"] for a in cliente.get("/api/compra").json()}
+    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
+    assert {a["articulo"]: a["supermercado"] for a in r["anadidos"]} == lista() == {
+        "Jamón": "Dia", "Leche": None, "Pan": None}
+    # Al asignarlo en la despensa y volver a pasar el menú se rellena lo que estaba sin asignar, y solo eso
+    assert cliente.patch(f"/api/productos/{leche['id']}", json={"supermercado": "Mercadona"}).json()["kcal"] == 100
+    cliente.patch(f"/api/productos/{jamon['id']}", json={"supermercado": "Mercadona"})
+    assert cliente.post(f"/api/compra/desde-menu/{m['id']}").json() == {"anadidos": [], "ya_estaban": 3}
+    assert lista() == {"Jamón": "Dia", "Leche": "Mercadona", "Pan": None}
+
+
+def test_supermercado_de_un_articulo(cliente):
+    a = cliente.post("/api/compra", json={"articulo": "Pan", "supermercado": "Dia"}).json()
+    assert a["supermercado"] == "Dia"
+    ruta = f"/api/compra/{a['id']}"
+    cliente.patch(ruta, json={"hecho": True})
+    assert cliente.get("/api/compra").json()[0]["supermercado"] == "Dia"        # marcar no lo toca
+    cliente.patch(ruta, json={"supermercado": "Mercadona"})
+    assert cliente.get("/api/compra").json()[0] | {"hecho": 1, "supermercado": "Mercadona"} == \
+        cliente.get("/api/compra").json()[0]                                    # ni al revés
+    cliente.patch(ruta, json={"supermercado": None})
+    assert cliente.get("/api/compra").json()[0]["supermercado"] is None
+    assert cliente.patch(ruta, json={}).status_code == 400
+    assert cliente.patch(ruta, json={"supermercado": "Lidl"}).status_code == 422
+    assert cliente.patch("/api/compra/99", json={"hecho": True}).status_code == 404
+
+
+def test_cambiar_un_producto_conserva_su_supermercado(cliente):
+    datos = {"nombre": "Leche", "codigo": "8480000000001", "kcal": 40, "proteina": 5, "hidratos": 5, "grasa": 0}
+    p = cliente.post("/api/productos", json={**datos, "supermercado": "Mercadona"}).json()
+    assert cliente.post("/api/productos", json={**datos, "kcal": 41}).json()["supermercado"] == "Mercadona"
+    assert cliente.put(f"/api/productos/{p['id']}", json={**datos, "supermercado": None}).json()["supermercado"] is None
+    assert cliente.patch("/api/productos/99", json={"supermercado": "Dia"}).status_code == 404
+
+
+def test_migracion_supermercado(cliente, tmp_path):
+    """Una BD de antes: se añade la columna y todo queda sin asignar."""
+    import sqlite3
+    import app.main
+    cliente.post("/api/compra", json={"articulo": "Pan"})
+    with sqlite3.connect(tmp_path / "salud.db") as c:
+        for tabla in ("productos", "compra"):
+            c.execute(f"ALTER TABLE {tabla} DROP COLUMN supermercado")
+    c.close()
+    for _ in range(2):   # repetible
+        importlib.reload(app.main)
+    lista = TestClient(app.main.app).get("/api/compra").json()
+    assert [(a["articulo"], a["supermercado"]) for a in lista] == [("Pan", None)]

@@ -42,13 +42,14 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   a `datos/fotos/productos`; es una caché fuera de la copia), `GET /api/productos/<id>/fotos-candidatas` (busca en Open Food Facts por nombre y marca),
   `PUT /api/productos/<id>/foto` ({url} de una candidata) y `POST /api/productos/<id>/foto` (cuerpo: la imagen),
   `POST /api/productos/fotos` (baja las que falten); cada
-  producto lleva `envase` y `envase_g` (cómo se compra; de Open Food Facts si tiene código) y `categoria` (proteina, lacteos, cereales, fruta_verdura, snacks, bebidas, salsas, otros; si no se
+  producto lleva `supermercado` (Dia, Mercadona o null, «Sin asignar»; `PATCH /api/productos/<id>` cambia solo eso, y
+  el `PUT` sin él lo conserva), `envase` y `envase_g` (cómo se compra; de Open Food Facts si tiene código) y `categoria` (proteina, lacteos, cereales, fruta_verdura, snacks, bebidas, salsas, otros; si no se
   da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos` (con `tipo`: desayuno, primero, principal, acompanamiento, postre, merienda;
   si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se
   ofrecen al apuntarlo, en su unidad; cada ingrediente con `gramos` por ración, `producto_id` y
   `comprar`), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
-  `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>`, `POST /api/compra/limpiar`,
-  `POST /api/compra/desde-menu/<id>` (suma gramos por producto y redondea a envases: «4 × paquete de 225 g · necesitas 50 lonchas»); `GET|POST /api/probados` (con valoración pasa a gustos)
+  `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`), `POST /api/compra/limpiar`,
+  `POST /api/compra/desde-menu/<id>` (suma gramos por producto y redondea a envases: «4 × paquete de 225 g · necesitas 50 lonchas» y hereda el supermercado del producto); `GET|POST /api/probados` (con valoración pasa a gustos)
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
 - Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`
