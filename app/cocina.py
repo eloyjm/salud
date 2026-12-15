@@ -153,7 +153,7 @@ class Producto(BaseModel):
 class AjustesProducto(BaseModel):
     """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea» y unidad null, la que le toque."""
     supermercado: Supermercado | None = None
-    unidad: Literal["g", "ml", "ud"] | None = None
+    unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
     aviso_dias: float = Field(3, ge=0, le=60)
     ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado

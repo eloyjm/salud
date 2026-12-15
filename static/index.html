@@ -610,7 +610,10 @@ const dura = (p) => p.estado === "sin_datos" ? "Sin datos" : p.estado === "agota
 const puntosStock = (p) => {
   const llenos = ["sin_datos", "agotado"].includes(p.estado) ? 0 : Math.min(5, Math.max(1, Math.round(p.dias_restantes / 14 * 5)));
   return `<div class="stock ${p.estado}"><span aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < llenos ? "si" : ""}"></i>`).join("")}</span><b>${dura(p)}</b></div>`; };
-const conUnidad = (x, u) => u !== "ud" && x >= 1000 ? `${(x / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${u === "g" ? "kg" : "l"}` : `${d1(x)} ${u}`;
+// La unidad en la que se cuenta un producto (o un artículo): «paquete(s)» si se compra en envase de peso fijo
+const nombreUnidad = (o, x = 2) => o.unidad === "envase" ? `${o.envase_palabra}${Math.abs(x - 1) < 1e-9 ? "" : o.envase_palabra.endsWith("s") ? "" : "s"}` : o.unidad;
+const conUnidad = (x, o) => o.unidad === "envase" ? `${x.toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${nombreUnidad(o, x)}`
+  : o.unidad !== "ud" && x >= 1000 ? `${(x / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${o.unidad === "g" ? "kg" : "l"}` : `${d1(x)} ${o.unidad}`;
 async function aLaCesta(id) {
   const a = await enviar(`/api/productos/${id}/cesta`, "POST").catch(() => null);
   avisar(!a ? "No se ha podido añadir" : a.ya_estaba ? "Ya estaba en la cesta" : `En la cesta${a.cantidad ? `: ${a.cantidad.split(" · ")[0]}` : ""}`);
@@ -775,12 +778,14 @@ function hojaProducto(p) {
     </div>
     <div class="existencias">
       <div class="fila entre">${puntosStock(p)}<button class="enlace" id="editar-stock">Editar</button></div>
-      <p>${p.existencias == null ? "Indica cuánto queda para estimar lo que dura." : `Quedan ${conUnidad(p.existencias, p.unidad)}`}${
-        p.consumo_diario ? `${p.existencias == null ? "" : " ·"} Consumo: ${conUnidad(p.consumo_diario, p.unidad)} al día` : p.existencias == null ? "" : " · Sin consumo en el menú"}</p>
+      <p>${p.existencias == null ? "Indica cuánto queda para estimar lo que dura." : `Quedan ${conUnidad(p.existencias, p)}${p.unidad === "envase" ? ` (${conUnidad(p.existencias_g, { unidad: p.unidad_peso })})` : ""}`}${
+        p.consumo_diario ? `${p.existencias == null ? "" : " ·"} Consumo: ${p.unidad === "envase" ? `~${conUnidad(p.consumo_diario * p.envase_g, { unidad: p.unidad_peso })}` : conUnidad(p.consumo_diario, p)} al día` : p.existencias == null ? "" : " · Sin consumo en el menú"}</p>
       <form id="form-stock" hidden>
+        ${p.envase_palabra ? `<div class="rapidas" id="st-unidad">${[["envase", `En ${nombreUnidad({ unidad: "envase", envase_palabra: p.envase_palabra })}`],
+          [p.unidad_peso, p.unidad_peso === "ml" ? "En ml" : "En gramos"]].map(([u, t]) => `<button type="button" data-u="${u}" class="${p.unidad === u ? "activo" : ""}">${t}</button>`).join("")}</div>` : ""}
         <label>Existencias<div class="paso"><button type="button" data-paso="-1" aria-label="Quitar">−</button><div class="campo"><input id="st-quedan" type="number" inputmode="decimal"
-          min="0" step="any" value="${p.existencias ?? ""}" placeholder="Cantidad"><span>${p.unidad}</span></div><button type="button" data-paso="1" aria-label="Añadir">+</button></div></label>
-        <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${p.unidad}</span></div></label>
+          min="0" step="any" value="${p.existencias ?? ""}" placeholder="Cantidad"><span>${nombreUnidad(p)}</span></div><button type="button" data-paso="1" aria-label="Añadir">+</button></div></label>
+        <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${nombreUnidad(p)}</span></div></label>
         <label>Avisar cuando queden menos de<div class="campo"><input id="st-aviso" type="number" inputmode="decimal" min="0" max="60" step="any" value="${p.aviso_dias}"><span>días</span></div></label></div>
         <div class="formu"><button type="button" class="boton suave" id="st-acabado">Se ha acabado</button><button class="boton">Guardar</button></div>
       </form>
@@ -813,7 +818,7 @@ function hojaProducto(p) {
   $("editar-stock").onclick = editando;
   $("form-stock").onclick = (e) => {
     const b = e.target.closest("[data-paso]"); if (!b) return;
-    const paso = p.unidad === "ud" ? 1 : p.envase_g || p.racion_g || 100;   // un envase (o una unidad) cada vez
+    const paso = p.unidad === "envase" ? 0.5 : p.unidad === "ud" ? 1 : p.envase_g || p.racion_g || 100;   // medio envase, una unidad o un envase en g
     $("st-quedan").value = Math.max(0, +((+$("st-quedan").value || 0) + b.dataset.paso * paso).toFixed(2));
   };
   $("form-stock").onsubmit = (e) => {
@@ -822,6 +827,7 @@ function hojaProducto(p) {
     guardarStock(q !== "" && +q !== p.existencias ? +q : null, { consumo_extra_semanal: +$("st-extra").value || 0, aviso_dias: +$("st-aviso").value || 0 });
   };
   $("st-acabado").onclick = () => guardarStock(0);
+  if ($("st-unidad")) $("st-unidad").onclick = (e) => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u !== p.unidad) guardarStock(null, { unidad: b.dataset.u }); };
   if ($("st-cesta")) $("st-cesta").onclick = async () => {
     if (!await aLaCesta(p.id)) return;
     p.en_cesta = true; hojaProducto(p);
@@ -983,7 +989,7 @@ async function pintarCompra() {
     return `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
     <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}${a.hecho && a.unidad
-      ? `<button class="sumado ${a.sumado ? "si" : ""}" data-sumado="${a.id}">${a.sumado != null ? `+${conUnidad(a.sumado, a.unidad)} en la despensa` : "Indicar cantidad comprada"}</button>` : ""}</span>
+      ? `<button class="sumado ${a.sumado ? "si" : ""}" data-sumado="${a.id}">${a.sumado != null ? `+${conUnidad(a.sumado, a)} en la despensa` : "Indicar cantidad comprada"}</button>` : ""}</span>
     <span class="der coger">${esc(coger || "")}</span></li>`; };
   // Arriba lo que falta, por supermercado; lo comprado, todo junto al final
   const pendientes = SUPERMERCADOS.map(([s, titulo]) => {
@@ -997,14 +1003,14 @@ async function pintarCompra() {
 $("compra").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-compra]"); if (!b) return;
   const a = await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho });
-  if (a.sumado) avisar(`Despensa: +${conUnidad(a.sumado, a.unidad)}`);
+  if (a.sumado) avisar(`Despensa: +${conUnidad(a.sumado, a)}`);
   pintarCompra();
 });
 $("compra").addEventListener("click", (e) => {   // corregir lo que ha sumado a la despensa
   const b = e.target.closest("[data-sumado]"); if (!b) return;
   const a = window._compra.find((x) => x.id == b.dataset.sumado);
   abrirHoja(`<h2>${esc(a.articulo)}</h2><form id="form-sumado"><h3 style="margin-top:14px">Cantidad comprada</h3>
-    <div class="campo"><input id="sumado" type="number" inputmode="decimal" min="0" step="any" required value="${a.sumado ?? ""}"><span>${a.unidad}</span></div>
+    <div class="campo"><input id="sumado" type="number" inputmode="decimal" min="0" step="any" required value="${a.sumado ?? ""}"><span>${nombreUnidad(a)}</span></div>
     <button class="boton grande" style="margin-top:14px">Guardar</button></form>`);
   $("form-sumado").onsubmit = async (ev) => {
     ev.preventDefault();
