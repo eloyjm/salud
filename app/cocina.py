@@ -7,7 +7,9 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   o por el nombre) y, si tiene código de barras, la foto de Open Food Facts guardada en datos/fotos (se baja una vez;
   es una caché: POST /api/productos/fotos la rehace).
 - Platos: comidas de siempre, con macros por ración e ingredientes (para la lista de la compra) y su tipo
-  (desayuno, primero, principal, acompañamiento, postre, merienda); si no se da, se deduce del nombre.
+  (desayuno, primero, principal, acompañamiento, postre, merienda); si no se da, se deduce del nombre. Sus
+  porciones son las cantidades que tienen sentido al apuntarlo, en su unidad («4 croquetas» = 0,67 raciones,
+  «1 yogur», «½ pizza»): la ración es a lo que van los macros.
 - Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
@@ -32,7 +34,7 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     categoria TEXT, foto TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
-    preparacion TEXT, nota TEXT, tipo TEXT);
+    preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, semana TEXT, dias TEXT NOT NULL,
     autor TEXT NOT NULL DEFAULT 'eloy');
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
@@ -145,6 +147,11 @@ class Ingrediente(BaseModel):
     producto_id: int | None = None
 
 
+class Porcion(BaseModel):
+    texto: str = Field(min_length=1, max_length=40)     # «4 croquetas», «½ pizza», «150 g»
+    raciones: float = Field(gt=0, le=10)                 # cuántas raciones del plato son
+
+
 class Plato(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     kcal: float = Field(ge=0, le=5000)                  # por ración
@@ -155,6 +162,7 @@ class Plato(BaseModel):
     preparacion: str | None = Field(None, max_length=2000)
     nota: str | None = Field(None, max_length=300)
     tipo: Literal["desayuno", "primero", "principal", "acompanamiento", "postre", "merienda"] | None = None
+    porciones: list[Porcion] = Field([], max_length=8)   # sin ellas, «1 ración»
 
 
 class Toma(BaseModel):
@@ -237,7 +245,7 @@ def sumar_cantidades(veces: dict[str, float]) -> str:
 
 def _fila(f) -> dict:
     d = dict(f)
-    for k in ("ingredientes", "dias"):
+    for k in ("ingredientes", "dias", "porciones"):
         if k in d and isinstance(d[k], str):
             d[k] = json.loads(d[k])
     return d
@@ -407,7 +415,8 @@ def crear_router(bd, fotos: Path) -> APIRouter:
     @r.post("/platos", status_code=201)
     def guardar_plato(p: Plato):
         datos = {**p.model_dump(), "tipo": p.tipo or tipo_de(p.nombre),
-                 "ingredientes": json.dumps([i.model_dump() for i in p.ingredientes], ensure_ascii=False)}
+                 "ingredientes": json.dumps([i.model_dump() for i in p.ingredientes], ensure_ascii=False),
+                 "porciones": json.dumps([x.model_dump() for x in p.porciones], ensure_ascii=False)}
         with closing(bd()) as c:
             c.execute(f"INSERT INTO platos ({', '.join(datos)}) VALUES ({', '.join('?' * len(datos))}) "
                       f"ON CONFLICT(nombre) DO UPDATE SET {', '.join(f'{k} = excluded.{k}' for k in datos)}",

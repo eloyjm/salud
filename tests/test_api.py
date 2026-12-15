@@ -358,3 +358,12 @@ def test_tipo_de_plato(cliente):
     assert _plato(cliente, "Flan casero", tipo="postre")["tipo"] == "postre"
     assert cliente.post("/api/platos", json={"nombre": "x", "kcal": 1, "proteina": 1, "hidratos": 1, "grasa": 1,
                                              "tipo": "cena"}).status_code == 422
+
+
+def test_porciones_de_plato(cliente):
+    p = _plato(cliente, "Croquetas", porciones=[{"texto": "4 croquetas", "raciones": 0.67},
+                                                 {"texto": "6 croquetas", "raciones": 1}])
+    assert p["porciones"][0] == {"texto": "4 croquetas", "raciones": 0.67}
+    assert _plato(cliente)["porciones"] == []
+    c = cliente.post("/api/comidas", json={"plato_id": p["id"], "raciones": 0.67}).json()
+    assert round(c["kcal"]) == round(700 * 0.67)
