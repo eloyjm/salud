@@ -11,7 +11,7 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   porciones son las cantidades que tienen sentido al apuntarlo, en su unidad («4 croquetas» = 0,67 raciones,
   «1 yogur», «½ pizza»): la ración es a lo que van los macros.
 - Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
-- Compra: cada artículo con su supermercado (Dia, Mercadona o ninguno: «Sin asignar»); los que salen de un menú
+- Compra: cada artículo con su supermercado (Dia, Mercadona, Mas, HSN o ninguno: «Donde sea»); los que salen de un menú
   heredan el de su producto de la despensa.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
     valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
 """
-Supermercado = Literal["Dia", "Mercadona"]   # sin él (None), «Sin asignar»
+Supermercado = Literal["Dia", "Mercadona", "Mas", "HSN"]   # sin él (None), «Donde sea»
 NIVELES = ("no", "a_veces", "me_gusta")
 DE_VALORACION = {"me_gusta": "me_gusta", "normal": "a_veces", "no": "no"}
 MOMENTOS = ("desayuno", "media_manana", "comida", "merienda", "cena", "picoteo")
@@ -210,7 +210,7 @@ class Articulo(BaseModel):
 
 
 class CambioArticulo(BaseModel):
-    """Solo se cambia lo que se manda; supermercado null lo deja «Sin asignar»."""
+    """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea»."""
     hecho: bool = False
     supermercado: Supermercado | None = None
 

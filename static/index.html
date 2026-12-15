@@ -845,7 +845,7 @@ async function pintarSuplementos() {
 }
 
 // --- compra ----------------------------------------------------------------------------------------------------
-const SUPERMERCADOS = [["Dia", "Dia"], ["Mercadona", "Mercadona"], [null, "Sin asignar"]];
+const SUPERMERCADOS = [["Dia", "Dia"], ["Mercadona", "Mercadona"], ["Mas", "Mas"], ["HSN", "HSN (online)"], [null, "Donde sea"]];
 async function pintarCompra() {
   const lista = await api("/api/compra");
   const quedan = lista.filter((a) => !a.hecho).length;
