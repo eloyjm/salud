@@ -247,24 +247,6 @@ def cantidad_plato(porciones: list[dict], raciones: float) -> str:
     return x["texto"] if x else "1 ración" if raciones == 1 else f"×{raciones:g}".replace(".", ",")
 
 
-def migrar(c) -> None:
-    """Añade `cantidad` a las comidas (2026-12-15) y la saca de las que son un plato o un producto guardado
-    («Pasta ×1.5», «Yogur (Hacendado), 240 g»). Se borra desplegado."""
-    if "cantidad" in {f["name"] for f in c.execute("PRAGMA table_info(comidas)")}:
-        return
-    c.execute("ALTER TABLE comidas ADD COLUMN cantidad TEXT")
-    platos = {p["nombre"]: json.loads(p["porciones"]) for p in c.execute("SELECT nombre, porciones FROM platos")}
-    for f in c.execute("SELECT id, descripcion FROM comidas").fetchall():
-        d = f["descripcion"]
-        m = re.fullmatch(r"(.+?)(?: ×(\d+(?:\.\d+)?))?", d)
-        if m and m.group(1) in platos:
-            c.execute("UPDATE comidas SET descripcion = ?, cantidad = ? WHERE id = ?",
-                      (m.group(1), cantidad_plato(platos[m.group(1)], float(m.group(2) or 1)), f["id"]))
-        elif g := re.fullmatch(r"(.+), (\d+(?:\.\d+)?) g", d):
-            c.execute("UPDATE comidas SET descripcion = ?, cantidad = ? WHERE id = ?",
-                      (g.group(1), f"{g.group(2)} g", f["id"]))
-    c.commit()
-
 
 CANTIDAD = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)?\s*$", re.I)
 A_BASE = {"g": ("g", 1), "kg": ("g", 1000), "ml": ("ml", 1), "l": ("ml", 1000)}

@@ -513,24 +513,10 @@ def test_recetas_disponibles(cliente):
     assert faltan()["Burger"] == []
 
 
-def test_cantidad_de_lo_comido(cliente, tmp_path):
-    """Con plato, la cantidad va aparte en su unidad; las comidas de antes la sacan de la descripción."""
-    import sqlite3
-    import app.main
+def test_cantidad_de_lo_comido(cliente):
+    """Con plato, la cantidad va aparte en su unidad."""
     p = cliente.post("/api/platos", json={"nombre": "Pasta", "kcal": 500, "proteina": 20, "hidratos": 90, "grasa": 3,
                                           "porciones": [{"texto": "150 g", "raciones": 1},
                                                         {"texto": "200 g", "raciones": 1.33}]}).json()
     c = cliente.post("/api/comidas", json={"plato_id": p["id"], "raciones": 1.33}).json()
     assert (c["descripcion"], c["cantidad"]) == ("Pasta", "200 g")
-    with sqlite3.connect(tmp_path / "salud.db") as bd:
-        bd.execute("ALTER TABLE comidas DROP COLUMN cantidad")
-        bd.execute("UPDATE comidas SET descripcion = 'Pasta ×1.33'")
-        bd.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa) VALUES "
-                   "('2026-12-15T10:00+01:00', 'Pasta', 1, 1, 1, 1), ('2026-12-15T11:00+01:00', 'Yogur (Dia), 120 g', 1, 1, 1, 1),"
-                   "('2026-12-15T12:00+01:00', '6 lonchas de jamón', 1, 1, 1, 1)")
-    bd.close()
-    for _ in range(2):   # repetible
-        importlib.reload(app.main)
-    filas = TestClient(app.main.app).get("/api/comidas", params={"desde": "2026-01-01"}).json()
-    assert {(x["descripcion"], x["cantidad"]) for x in filas} >= {("Pasta", "200 g"), ("Pasta", "150 g"),
-                                                                 ("Yogur (Dia)", "120 g"), ("6 lonchas de jamón", None)}
