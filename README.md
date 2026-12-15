@@ -21,7 +21,8 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 
 Se descuentan solas con el menú de la semana (o la plantilla más reciente si esa semana no tiene), cada toma a su hora, más
 el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y sin `comprar: false`: lo que se come fuera no gasta.
-Hasta que no se indica cuánto queda de un producto, está «sin datos», aunque se compre; tampoco avisa si no tiene consumo.
+Hasta que no se indica cuánto queda de un producto o se compra, está «sin datos». A cero está «agotado», lo gaste el menú o no.
+Con existencias y sin consumo está «ok», sin días: `consumo_extra_semanal` permite calcularlos.
 Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
 
 ## Cómo está hecho
@@ -61,11 +62,13 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `POST /api/compra/desde-menu/<id>` (suma gramos por producto y redondea a envases: «4 × paquete de 225 g · necesitas 50 lonchas» y hereda el supermercado del producto); `GET|POST /api/probados` (con valoración pasa a gustos)
 - Existencias (en la `unidad` del producto: g, ml o ud): `GET /api/despensa/existencias` (lo que antes se acaba, primero) y
   `GET /api/despensa/alertas` (solo `poco` y `agotado`); cada producto, también en `GET /api/productos`, con `existencias`,
-  `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes`, `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.
+  `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes` (null sin consumo), `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.
   `PUT /api/productos/<id>/existencias` ({existencias} o {delta}, y `motivo`); `PATCH /api/productos/<id>` (`unidad`,
   `consumo_extra_semanal`, `aviso_dias`, `ajuste`, `supermercado`); `POST /api/productos/<id>/cesta` (lo que falta para 7 días,
   en envases; si ya está pendiente, ese artículo con `ya_estaba`). `PATCH /api/compra/<id>` con `hecho` suma lo comprado
-  (`cantidad_comprada` o lo que diga la cantidad) y al desmarcarlo lo resta; `sumado` dice cuánto
+  (`cantidad_comprada` o lo que diga la cantidad) y al desmarcarlo lo resta; `sumado` dice cuánto y
+  `despensa`, qué ha pasado: `sumado`, `iniciado` (no había datos: las existencias empiezan con lo comprado), `restado`,
+  `sin_cantidad` (no se sabe cuánto es: falta `cantidad_comprada`), `sin_producto` o `sin_cambios`
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
 - Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`

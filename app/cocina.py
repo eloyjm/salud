@@ -720,7 +720,8 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     @r.patch("/compra/{id}")
     def cambiar_compra(id: int, cambio: CambioArticulo):
         """Marcarlo suma lo comprado a las existencias de su producto (`cantidad_comprada` o lo que diga la lista);
-        desmarcarlo lo resta. `cantidad_comprada` en uno ya marcado corrige lo sumado."""
+        desmarcarlo lo resta. `cantidad_comprada` en uno ya marcado corrige lo sumado. `despensa` dice qué ha pasado con
+        las existencias (existencias.comprado); null si no se ha tocado la compra."""
         campos = cambio.model_dump(exclude_unset=True)
         cantidad = campos.pop("cantidad_comprada", None)
         if not campos and cantidad is None:
@@ -729,17 +730,18 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()
             if not fila:
                 raise HTTPException(404, "Ese artículo no está en la lista")
-            hecho = campos.get("hecho", bool(fila["hecho"]))
+            hecho, despensa = campos.get("hecho", bool(fila["hecho"])), None
             if cantidad is not None and not hecho:
                 raise HTTPException(400, "cantidad_comprada es para lo ya comprado (hecho: true)")
             if "hecho" in campos or cantidad is not None:
-                existencias.comprado(c, ahora(), id, hecho, cantidad)
+                despensa = existencias.comprado(c, ahora(), id, hecho, cantidad)
             if campos:
                 c.execute(f"UPDATE compra SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
                           (*campos.values(), id))
             c.commit()
             productos = {x["id"]: dict(x) for x in c.execute("SELECT * FROM productos")}
-            return existencias.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone(), productos)
+            fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()
+            return {**existencias.articulo(fila, productos), "despensa": despensa}
 
     @r.delete("/compra/{id}")
     def borrar_compra(id: int):

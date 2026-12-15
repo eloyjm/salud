@@ -605,11 +605,12 @@ const racionTxt = (p) => !p.racion_g ? (p.racion || "") : p.racion && !/\d\s*g\b
 // Existencias: 5 puntos sobre 14 días y lo que dura
 const ESTADOS = { agotado: 0, poco: 1, ok: 2, sin_datos: 3 };
 const seAcaba = (p) => p.estado === "poco" || p.estado === "agotado";
-const dura = (p) => p.estado === "sin_datos" ? "Sin datos" : p.estado === "agotado" ? "Agotado" : p.dias_restantes < 1 ? "Menos de 1 día"
+const dura = (p) => p.estado === "sin_datos" ? "Sin datos" : p.estado === "agotado" ? "Agotado" : p.dias_restantes == null ? "Sin consumo estimado" : p.dias_restantes < 1 ? "Menos de 1 día"
   : p.dias_restantes > 60 ? "Más de 60 días" : `≈ ${n(p.dias_restantes)} ${n(p.dias_restantes) === "1" ? "día" : "días"}`;
 const puntosStock = (p) => {
-  const llenos = ["sin_datos", "agotado"].includes(p.estado) ? 0 : Math.min(5, Math.max(1, Math.round(p.dias_restantes / 14 * 5)));
-  return `<div class="stock ${p.estado}"><span aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < llenos ? "si" : ""}"></i>`).join("")}</span><b>${dura(p)}</b></div>`; };
+  const sinDias = p.estado === "ok" && p.dias_restantes == null;   // hay, pero no se sabe para cuánto: un solo punto
+  const llenos = ["sin_datos", "agotado"].includes(p.estado) ? 0 : sinDias ? 1 : Math.min(5, Math.max(1, Math.round(p.dias_restantes / 14 * 5)));
+  return `<div class="stock ${p.estado}"><span aria-hidden="true">${(sinDias ? [0] : [0, 1, 2, 3, 4]).map((i) => `<i class="${i < llenos ? "si" : ""}"></i>`).join("")}</span><b>${dura(p)}</b></div>`; };
 // La unidad en la que se cuenta un producto (o un artículo): «paquete(s)» si se compra en envase de peso fijo
 const nombreUnidad = (o, x = 2) => o.unidad === "envase" ? `${o.envase_palabra}${Math.abs(x - 1) < 1e-9 ? "" : o.envase_palabra.endsWith("s") ? "" : "s"}` : o.unidad;
 const conUnidad = (x, o) => o.unidad === "envase" ? `${x.toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${nombreUnidad(o, x)}`
@@ -670,14 +671,14 @@ function pintarRejilla() {
   const q = sinTilde(busqueda.trim());
   const vis = ps.filter((p) => (filtro === "todo" || (filtro === "prot" ? protAlta(p) : filtro === "acaba" ? seAcaba(p) : (p.categoria || "otros") === filtro))
     && (!q || sinTilde(`${p.nombre} ${p.marca || ""}`).includes(q)))
-    .sort((a, b) => ESTADOS[a.estado] - ESTADOS[b.estado] || (a.dias_restantes || 0) - (b.dias_restantes || 0));   // lo urgente, arriba
+    .sort((a, b) => ESTADOS[a.estado] - ESTADOS[b.estado] || (a.dias_restantes == null) - (b.dias_restantes == null) || a.dias_restantes - b.dias_restantes);   // lo urgente, arriba
   $("rejilla").innerHTML = !ps.length ? `<div class="tarjeta"><p class="vacio">La despensa está vacía. Mándale a Jarvis una foto de la etiqueta o del
       código de barras de algo que comas a menudo: se guarda aquí con su foto y sus macros.</p></div>`
     : !vis.length ? `<p class="vacio">${filtro === "acaba" && !q ? "Ningún producto está a punto de acabarse." : "Nada con ese filtro."}</p>`
     : `<div class="rejilla">${vis.map((p) => `<div class="prod" role="button" tabindex="0" data-prod="${p.id}">${fotoProd(p)}<div class="info">
         <div class="nom">${esc(p.nombre)}</div><div class="mar">${esc(p.marca || CATS[p.categoria || "otros"][0])}</div>
         <div class="dat"><span><b class="num">${n(p.kcal)}</b> kcal</span>${protAlta(p) ? `<span class="etq">${n(p.proteina)} g prot</span>`
-          : `<span>${n(p.proteina)} g P</span>`}</div>${puntosStock(p)}${!seAcaba(p) ? "" : p.en_cesta ? `<span class="cesta">✓ En la cesta</span>`
+          : `<span>${n(p.proteina)} g P</span>`}</div>${puntosStock(p)}${!seAcaba(p) ? "" : p.en_cesta ? `<span class="cesta">✓ Ya en la cesta</span>`
           : `<button class="cesta" data-cesta="${p.id}">Añadir a la cesta</button>`}</div></div>`).join("")}</div>`;
 }
 $("cocina").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".prod")) e.target.click(); });
@@ -779,7 +780,8 @@ function hojaProducto(p) {
     <div class="existencias">
       <div class="fila entre">${puntosStock(p)}<button class="enlace" id="editar-stock">Editar</button></div>
       <p>${p.existencias == null ? "Indica cuánto queda para estimar lo que dura." : `Quedan ${conUnidad(p.existencias, p)}${p.unidad === "envase" ? ` (${conUnidad(p.existencias_g, { unidad: p.unidad_peso })})` : ""}`}${
-        p.consumo_diario ? `${p.existencias == null ? "" : " ·"} Consumo: ${p.unidad === "envase" ? `~${conUnidad(p.consumo_diario * p.envase_g, { unidad: p.unidad_peso })}` : conUnidad(p.consumo_diario, p)} al día` : p.existencias == null ? "" : " · Sin consumo en el menú"}</p>
+        p.consumo_diario ? `${p.existencias == null ? "" : " ·"} Consumo: ${p.unidad === "envase" ? `~${conUnidad(p.consumo_diario * p.envase_g, { unidad: p.unidad_peso })}` : conUnidad(p.consumo_diario, p)} al día` : ""}</p>
+      ${p.existencias != null && !p.consumo_diario ? `<p>El menú no lo gasta: indica su consumo semanal para calcular los días.</p><button class="enlace" id="poner-consumo">Indicar consumo</button>` : ""}
       <form id="form-stock" hidden>
         ${p.envase_palabra ? `<div class="rapidas" id="st-unidad">${[["envase", `En ${nombreUnidad({ unidad: "envase", envase_palabra: p.envase_palabra })}`],
           [p.unidad_peso, p.unidad_peso === "ml" ? "En ml" : "En gramos"]].map(([u, t]) => `<button type="button" data-u="${u}" class="${p.unidad === u ? "activo" : ""}">${t}</button>`).join("")}</div>` : ""}
@@ -789,7 +791,7 @@ function hojaProducto(p) {
         <label>Avisar cuando queden menos de<div class="campo"><input id="st-aviso" type="number" inputmode="decimal" min="0" max="60" step="any" value="${p.aviso_dias}"><span>días</span></div></label></div>
         <div class="formu"><button type="button" class="boton suave" id="st-acabado">Se ha acabado</button><button class="boton">Guardar</button></div>
       </form>
-      ${p.en_cesta ? `<p style="color:var(--acento);font-weight:600">✓ En la cesta</p>` : `<button class="boton suave" id="st-cesta">Añadir a la cesta</button>`}
+      ${p.en_cesta ? `<p style="color:var(--acento);font-weight:600">✓ Ya en la cesta</p>` : `<button class="boton suave" id="st-cesta">Añadir a la cesta</button>`}
     </div>
     <h3>Por 100 g</h3>${cuadros(p)}
     ${[p.azucares != null && `Azúcares ${d1(p.azucares)} g`, p.fibra != null && `Fibra ${d1(p.fibra)} g`, p.sal != null && `Sal ${d1(p.sal)} g`]
@@ -816,6 +818,7 @@ function hojaProducto(p) {
     if (!$("p-cocina").hidden) pintarCocina();
   };
   $("editar-stock").onclick = editando;
+  if ($("poner-consumo")) $("poner-consumo").onclick = () => { if ($("form-stock").hidden) editando(); $("st-extra").focus(); $("st-extra").select(); };
   $("form-stock").onclick = (e) => {
     const b = e.target.closest("[data-paso]"); if (!b) return;
     const paso = p.unidad === "envase" ? 0.5 : p.unidad === "ud" ? 1 : p.envase_g || p.racion_g || 100;   // medio envase, una unidad o un envase en g
@@ -1003,7 +1006,8 @@ async function pintarCompra() {
 $("compra").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-compra]"); if (!b) return;
   const a = await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho });
-  if (a.sumado) avisar(`Despensa: +${conUnidad(a.sumado, a)}`);
+  if (a.despensa === "sin_cantidad") avisar("Comprado. Falta indicar la cantidad para sumarla a la despensa");
+  else if (a.sumado) avisar(`Despensa: +${conUnidad(a.sumado, a)}`);
   pintarCompra();
 });
 $("compra").addEventListener("click", (e) => {   // corregir lo que ha sumado a la despensa
