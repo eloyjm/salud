@@ -122,11 +122,6 @@
   .chip.me_gusta { background: color-mix(in srgb, var(--kcal) 16%, transparent); }
   h3 { font-size: 12px; margin: 12px 0 8px; color: var(--suave); font-weight: 650; }
   h3:first-child { margin-top: 0; }
-  table.menu { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  table.menu td { border-top: 1px solid var(--linea); padding: 8px 4px; vertical-align: top; }
-  table.menu tr:first-child td { border-top: 0; }
-  table.menu td:first-child { color: var(--suave); width: 58px; }
-  table.menu small { color: var(--tenue); }
 
   /* compra */
   form.anadir { display: flex; gap: 8px; margin-top: 12px; }
@@ -147,6 +142,108 @@
   .aviso { border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; background: var(--acento-suave);
            color: var(--texto); font-size: 14px; }
   .aviso b { color: var(--acento); }
+
+  /* despensa */
+  .buscar { width: 100%; font: inherit; padding: 11px 14px 11px 38px; border-radius: 14px; border: 1px solid var(--linea);
+            background: var(--tarjeta) no-repeat 13px 50%/17px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a8' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E");
+            color: var(--texto); margin-bottom: 10px; -webkit-appearance: none; }
+  .filtros { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 12px; padding: 0 16px; }
+  .filtros::-webkit-scrollbar { display: none; }
+  .filtros button { flex: none; border: 1px solid var(--linea); background: var(--tarjeta); color: var(--suave);
+                    border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .filtros button.activo { background: var(--texto); color: var(--fondo); border-color: var(--texto); }
+  .rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .prod { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 18px; overflow: hidden; cursor: pointer;
+          box-shadow: var(--sombra); display: flex; flex-direction: column; text-align: left; padding: 0; font: inherit;
+          color: inherit; transition: transform .12s; }
+  .prod:active { transform: scale(.97); }
+  .prod .img { aspect-ratio: 5 / 4; background: #fff; display: grid; place-items: center; position: relative; }
+  .prod .img img { width: 84%; height: 84%; object-fit: contain; }
+  .prod .info { margin-top: auto; }
+  .prod .img .ph { font-size: 46px; }
+  .prod .img.sin { background: var(--c, var(--fondo)); }
+  .prod .info { padding: 9px 11px 11px; border-top: 1px solid var(--linea); }
+  .prod .nom { font-size: 13.5px; font-weight: 600; line-height: 1.25; min-height: 2.5em; display: -webkit-box; -webkit-line-clamp: 2;
+               -webkit-box-orient: vertical; overflow: hidden; }
+  .prod .mar { font-size: 12px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prod .dat { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: var(--suave); }
+  .prod .dat b { color: var(--texto); }
+  .etq { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--prot) 14%, transparent); color: var(--prot); }
+  .cat-proteina { --c: #fde8e4; } .cat-lacteos { --c: #e6f0fb; } .cat-cereales { --c: #fbf0dc; } .cat-fruta_verdura { --c: #e5f4e7; }
+  .cat-snacks { --c: #f6e6f2; } .cat-bebidas { --c: #e2f3f5; } .cat-salsas { --c: #fbf5d9; } .cat-otros { --c: #efeeea; }
+  @media (prefers-color-scheme: dark) { .prod .img { background: #f4f4f2; } .prod .img.sin { background: color-mix(in srgb, var(--c) 14%, #1c1c1e); } }
+
+  /* recetas */
+  .receta { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 16px; background: var(--tarjeta);
+            border: 1px solid var(--linea); margin-bottom: 8px; cursor: pointer; box-shadow: var(--sombra); }
+  .receta .emo { width: 52px; height: 52px; border-radius: 14px; background: var(--acento-suave); display: grid; place-items: center; font-size: 26px; flex: none; }
+  .receta .tit { flex: 1; min-width: 0; font-weight: 600; }
+  .receta .sub { display: block; font-weight: 400; color: var(--suave); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .receta .der { text-align: right; font-size: 12px; color: var(--suave); }
+  .receta .der b { display: block; font-size: 16px; color: var(--texto); }
+  .mini-macros { display: flex; gap: 8px; margin-top: 4px; font-size: 12px; }
+  .mini-macros span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; background: var(--c); }
+
+  /* menú por días */
+  .dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 12px; }
+  .dias button { border: 0; border-radius: 14px; padding: 8px 0; background: var(--tarjeta); color: var(--suave); font: inherit;
+                 font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: var(--sombra); border: 1px solid var(--linea); }
+  .dias button b { display: block; font-size: 16px; color: var(--texto); }
+  .dias button i { display: block; width: 5px; height: 5px; border-radius: 50%; margin: 3px auto 0; background: var(--tenue); }
+  .dias button.lleno i { background: var(--acento); }
+  .dias button.activo { background: var(--texto); color: var(--fondo); border-color: var(--texto); }
+  .dias button.activo b { color: var(--fondo); }
+  .dias button.hoy:not(.activo) { outline: 2px solid var(--acento); outline-offset: -2px; }
+  .toma { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--linea); }
+  .toma:first-of-type { border-top: 0; }
+  .toma .tit { flex: 1; } .toma small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+               text-transform: uppercase; color: var(--tenue); }
+
+  /* hoja inferior */
+  .velo { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; opacity: 0; transition: opacity .2s; }
+  .velo.ver { opacity: 1; }
+  .hoja { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 88vh; overflow-y: auto; margin: 0 auto;
+          max-width: 640px; background: var(--fondo); border-radius: 22px 22px 0 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 18px);
+          transform: translateY(100%); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+  .hoja.ver { transform: none; }
+  .hoja .asa { width: 38px; height: 5px; border-radius: 3px; background: var(--linea); margin: 0 auto 12px; }
+  .hoja h2 { font-size: 21px; margin: 0; letter-spacing: -.01em; }
+  .hoja .cab { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+  .hoja .cab .foto { width: 84px; height: 84px; border-radius: 16px; background: #fff; display: grid; place-items: center; flex: none; overflow: hidden; border: 1px solid var(--linea); }
+  .hoja .cab .foto img { width: 86%; height: 86%; object-fit: contain; }
+  .hoja .cab .foto.sin { background: var(--c); font-size: 40px; }
+  .hoja .cab p { margin: 2px 0 0; color: var(--suave); font-size: 13.5px; }
+  .cuadros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .cuadros div { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 14px; padding: 9px 6px; text-align: center; }
+  .cuadros b { display: block; font-size: 18px; letter-spacing: -.02em; }
+  .cuadros span { font-size: 11.5px; color: var(--suave); }
+  .cuadros div:nth-child(2) b { color: var(--prot); } .cuadros div:nth-child(3) b { color: var(--hc); } .cuadros div:nth-child(4) b { color: var(--grasa); }
+  .rapidas { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+  .rapidas button { border: 1px solid var(--linea); background: var(--tarjeta); color: var(--texto); border-radius: 12px; padding: 9px 13px;
+                    font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .rapidas button.activo { border-color: var(--acento); background: var(--acento-suave); color: var(--acento); }
+  .campo { display: flex; align-items: center; gap: 8px; background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 12px; padding: 0 12px; }
+  .campo input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 16px; padding: 11px 0; color: var(--texto); outline: none; }
+  .campo span { color: var(--suave); font-size: 13px; }
+  .formu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .formu .ancho { grid-column: 1 / -1; }
+  .total { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 10px; font-size: 14px; color: var(--suave); }
+  .total b { font-size: 20px; color: var(--texto); }
+  .boton.grande { width: 100%; padding: 14px; font-size: 16px; border-radius: 14px; background: var(--acento); color: #fff; }
+  .boton.grande:disabled { opacity: .5; }
+  .fab { position: fixed; right: max(16px, calc(50vw - 304px)); bottom: calc(env(safe-area-inset-bottom) + 78px); z-index: 9; width: 58px; height: 58px;
+         border-radius: 50%; border: 0; background: var(--acento); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.22); cursor: pointer; display: grid; place-items: center; }
+  .fab svg { width: 28px; height: 28px; }
+  .aviso-flota { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 150px); transform: translateX(-50%); z-index: 30;
+                 background: var(--texto); color: var(--fondo); padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 600;
+                 opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .aviso-flota.ver { opacity: 1; }
+  .enlaces a { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--linea); color: var(--texto); text-decoration: none; }
+  .enlaces a:first-child { border-top: 0; padding-top: 2px; }
+  .enlaces a span.tit { flex: 1; } .enlaces a .sub { display: block; color: var(--suave); font-size: 12.5px; }
+  .enlaces a::after { content: "›"; color: var(--tenue); font-size: 22px; }
+  .volver { border: 0; background: none; color: var(--acento); font: inherit; font-weight: 600; padding: 0; margin-bottom: 4px; cursor: pointer; }
+  h2 a.mas { color: var(--acento); text-decoration: none; font-weight: 600; }
 
   /* barra de navegación */
   nav.abajo { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center;
@@ -179,7 +276,7 @@
       </div>
       <div class="pildoras" id="pildoras"></div>
     </div>
-    <div class="tarjeta" id="t-supl"><h2>Suplementos <small id="supl-cuenta"></small></h2><ul class="lista" id="supl"></ul></div>
+    <div class="tarjeta" id="t-supl"><h2><span>Suplementos <small id="supl-cuenta"></small></span><a class="mas" href="#suplementos">Todos</a></h2><ul class="lista" id="supl"></ul></div>
     <div class="tarjeta"><h2>Comidas <small id="comidas-cuenta"></small></h2><div id="comidas"></div></div>
   </section>
 
@@ -193,12 +290,14 @@
 
   <section id="p-cocina" hidden>
     <div class="segmentos" id="seg-cocina">
-      <button data-s="menu" class="activo">Menú</button><button data-s="platos">Platos</button>
-      <button data-s="despensa">Despensa</button><button data-s="gustos">Gustos</button>
-      <button data-s="probados">Probados</button><button data-s="suplementos">Suplementos</button>
+      <button data-s="menu" class="activo">Menú</button><button data-s="recetas">Recetas</button>
+      <button data-s="despensa">Despensa</button>
     </div>
-    <div class="tarjeta" id="cocina"></div>
+    <div id="cocina"></div>
   </section>
+
+  <section id="p-gustos" hidden><div id="gustos"></div></section>
+  <section id="p-suplementos" hidden><div id="suplementos"></div></section>
 
   <section id="p-compra" hidden>
     <div class="tarjeta"><ul class="lista" id="compra"></ul>
@@ -218,8 +317,15 @@
     <div class="tarjeta"><h2>Proteína <small>30 días</small></h2><div id="g-prot"></div></div>
     <div class="tarjeta"><h2>Constancia con los suplementos <small>30 días</small></h2><ul class="lista" id="constancia"></ul></div>
     <div class="tarjeta"><h2>El mes</h2><div class="pildoras" id="periodo" style="margin-top:0"></div></div>
+    <div class="tarjeta enlaces"><a href="#gustos"><span class="icono">😋</span><span class="tit">Gustos y probados<span class="sub">Lo que comes, lo que no y lo nuevo que pruebas</span></span></a>
+      <a href="#suplementos"><span class="icono">💊</span><span class="tit">Suplementos<span class="sub">Qué tomas, cuándo y cuánto</span></span></a></div>
   </section>
 </main>
+
+<button class="fab" id="fab" aria-label="Apuntar comida" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+<div class="velo" id="velo" hidden></div>
+<div class="hoja" id="hoja" role="dialog" aria-modal="true"><div class="asa"></div><div id="hoja-cuerpo"></div></div>
+<div class="aviso-flota" id="aviso-flota"></div>
 
 <nav class="abajo"><div>
   <a href="#hoy" data-p="hoy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Hoy</a>
@@ -241,7 +347,9 @@ const MOMENTO = { desayuno: "Desayuno", media_manana: "Media mañana", comida: "
                   cena: "Cena", picoteo: "Picoteo" };
 const MOMENTO_SUPL = { manana: "Por la mañana", con_comida: "Con comida", pre_entreno: "Antes de entrenar",
                        post_entreno: "Después de entrenar", noche: "Por la noche", cualquiera: "Cuando sea" };
-const TITULOS = { hoy: "Hoy", entreno: "Entreno", cocina: "Cocina", compra: "Compra", progreso: "Progreso" };
+const TITULOS = { hoy: "Hoy", entreno: "Entreno", cocina: "Cocina", compra: "Compra", progreso: "Progreso",
+                  gustos: "Gustos", suplementos: "Suplementos" };
+const PADRE = { gustos: "progreso", suplementos: "progreso" };   // páginas sin pestaña propia
 let fecha = new URLSearchParams(location.search).get("fecha") || hoyISO();
 
 async function api(ruta) { const r = await fetch(ruta); if (!r.ok) throw new Error(`${ruta}: ${r.status}`); return r.json(); }
@@ -249,6 +357,7 @@ async function enviar(ruta, metodo, cuerpo) {
   const r = await fetch(ruta, { method: metodo, headers: { "Content-Type": "application/json" },
                                 body: cuerpo ? JSON.stringify(cuerpo) : undefined });
   if (!r.ok) throw new Error(`${ruta}: ${r.status}`);
+  return r.status === 204 ? null : r.json();
 }
 const fechaLarga = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
 const mayus = (t) => t.replace(/^./, (c) => c.toUpperCase());
@@ -258,15 +367,17 @@ function pestana() {
   const p = (location.hash || "#hoy").slice(1);
   const actual = TITULOS[p] ? p : "hoy";
   for (const id in TITULOS) $("p-" + id).hidden = id !== actual;
-  document.querySelectorAll("nav.abajo a").forEach((a) => a.classList.toggle("activa", a.dataset.p === actual));
+  document.querySelectorAll("nav.abajo a").forEach((a) => a.classList.toggle("activa", a.dataset.p === (PADRE[actual] || actual)));
+  $("fab").hidden = actual !== "hoy";
   $("titulo").textContent = actual === "hoy" && fecha !== hoyISO() ? mayus(fechaLarga(fecha).split(",")[0]) : TITULOS[actual];
   $("selector-fecha").hidden = actual !== "hoy";
   $("subtitulo").textContent = actual === "hoy" ? fechaLarga(fecha) : "";
-  ({ hoy: pintarHoy, entreno: pintarEntreno, cocina: pintarCocina, compra: pintarCompra, progreso: pintarProgreso })[actual]()
+  ({ hoy: pintarHoy, entreno: pintarEntreno, cocina: pintarCocina, compra: pintarCompra, progreso: pintarProgreso,
+     gustos: pintarGustos, suplementos: pintarSuplementos })[actual]()
     .catch((e) => console.error(e));
   window.scrollTo(0, 0);
 }
-window.addEventListener("hashchange", pestana);
+window.addEventListener("hashchange", () => { cerrarHoja(); pestana(); });
 function mover(dias) {
   const d = new Date(fecha + "T12:00:00"); d.setDate(d.getDate() + dias);
   fecha = d.toISOString().slice(0, 10);
@@ -277,15 +388,15 @@ $("antes").onclick = () => mover(-1);
 $("despues").onclick = () => mover(1);
 
 // --- hoy -------------------------------------------------------------------------------------------------------
-function anillo(valor, objetivo) {
-  const r = 56, c = 2 * Math.PI * r, pct = objetivo ? Math.min(valor / objetivo, 1) : 0;
+function anillo(valor, objetivo, tam = 132, soloTotal = false) {
+  const g = tam * 12 / 132, r = (tam - g) / 2, c = 2 * Math.PI * r, m = tam / 2, pct = objetivo ? Math.min(valor / objetivo, 1) : 0;
   const pasado = objetivo && valor > objetivo * 1.05;
-  const queda = objetivo ? objetivo - valor : null;
-  return `<svg viewBox="0 0 132 132" width="132" height="132"><circle cx="66" cy="66" r="${r}" fill="none" stroke="var(--linea)" stroke-width="12"/>
-    <circle cx="66" cy="66" r="${r}" fill="none" stroke="${pasado ? "var(--grasa)" : "var(--kcal)"}" stroke-width="12" stroke-linecap="round"
+  const queda = objetivo && !soloTotal ? objetivo - valor : null;
+  return `<svg viewBox="0 0 ${tam} ${tam}" width="${tam}" height="${tam}"><circle cx="${m}" cy="${m}" r="${r}" fill="none" stroke="var(--linea)" stroke-width="${g}"/>
+    <circle cx="${m}" cy="${m}" r="${r}" fill="none" stroke="${pasado ? "var(--grasa)" : "var(--kcal)"}" stroke-width="${g}" stroke-linecap="round"
       stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}"/></svg>
     <div class="centro"><b class="num">${n(queda != null ? Math.abs(queda) : valor)}</b>
-      <span>${queda == null ? "kcal" : queda >= 0 ? "kcal quedan" : "kcal de más"}</span></div>`;
+      <span>${queda == null ? (soloTotal && objetivo ? `de ${n(objetivo)} kcal` : "kcal") : queda >= 0 ? "kcal quedan" : "kcal de más"}</span></div>`;
 }
 function macro(nombre, valor, objetivo, color) {
   const pct = objetivo ? Math.min(100, valor / objetivo * 100) : 0;
@@ -329,7 +440,7 @@ async function pintarHoy() {
     html += `<li><span class="tit">${esc(c.descripcion)}<span class="sub">${c.cuando.slice(11, 16)} · P ${n(c.proteina)} · H ${
       n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`;
   }
-  $("comidas").innerHTML = html ? html + "</ul>" : `<p class="vacio">Nada apuntado. Cuéntale a Jarvis lo que comes o mándale una foto del plato.</p>`;
+  $("comidas").innerHTML = html ? html + "</ul>" : `<p class="vacio">Nada apuntado. Cuéntaselo a Jarvis (o mándale una foto del plato) o pulsa <b>+</b> para apuntarlo aquí.</p>`;
 }
 $("supl").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-supl]"); if (!b) return;
@@ -376,54 +487,256 @@ async function pintarEntreno() {
   }
 }
 
-// --- cocina ----------------------------------------------------------------------------------------------------
-let segmento = "menu";
+// --- cocina ---------------------------------------------------------------------------------------------------
+let segmento = "menu", diaMenu = (new Date(hoyISO() + "T12:00:00").getDay() + 6) % 7, filtro = "todo", busqueda = "";
 $("seg-cocina").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   segmento = b.dataset.s;
   document.querySelectorAll("#seg-cocina button").forEach((x) => x.classList.toggle("activo", x === b));
   pintarCocina();
 });
+const CATS = { proteina: ["Proteína", "🍗"], lacteos: ["Lácteos", "🥛"], cereales: ["Cereales y pan", "🍞"],
+               fruta_verdura: ["Fruta y verdura", "🥦"], snacks: ["Snacks y dulces", "🍫"], bebidas: ["Bebidas", "🥤"],
+               salsas: ["Salsas y aceites", "🫒"], otros: ["Otros", "🛒"] };
 const macrosTexto = (p) => `P ${n(p.proteina)} · H ${n(p.hidratos)} · G ${n(p.grasa)}`;
+const protAlta = (p) => p.proteina >= 15 || (p.kcal > 0 && p.proteina * 4 / p.kcal >= .3);
+const miniMacros = (p) => `<div class="mini-macros"><span style="--c:var(--prot)">${n(p.proteina)} P</span><span style="--c:var(--hc)">${
+  n(p.hidratos)} H</span><span style="--c:var(--grasa)">${n(p.grasa)} G</span></div>`;
+const EMOJI_PLATO = [["pollo", "🍗"], ["pasta", "🍝"], ["macarr", "🍝"], ["arroz", "🍚"], ["curry", "🍛"], ["huevo", "🍳"],
+  ["tortilla", "🍳"], ["ensalada", "🥗"], ["pizza", "🍕"], ["hamburg", "🍔"], ["yogur", "🥣"], ["avena", "🥣"], ["tostada", "🍞"],
+  ["sandwich", "🥪"], ["bocadillo", "🥪"], ["pescado", "🐟"], ["salmon", "🐟"], ["atun", "🐟"], ["ternera", "🥩"], ["filete", "🥩"],
+  ["batido", "🥤"], ["fruta", "🍎"], ["lenteja", "🍲"], ["garbanzo", "🍲"], ["sopa", "🍲"], ["wrap", "🌯"], ["burrito", "🌯"]];
+const sinTilde = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const emojiPlato = (nombre) => (EMOJI_PLATO.find(([k]) => sinTilde(nombre).includes(k)) || [, "🍽️"])[1];
+// «1 yogur (120 g)»; Open Food Facts a veces trae «1 portion (120 g)» o «120 g»: entonces «1 ración · 120 g»
+const racionTxt = (p) => !p.racion_g ? (p.racion || "") : p.racion && !/\d\s*g\b|portion|serving/i.test(p.racion)
+  ? `${p.racion} · ${n(p.racion_g)} g` : `1 ración · ${n(p.racion_g)} g`;
+const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src="/api/productos/${p.id}/foto" alt="" loading="lazy"></div>`
+  : `<div class="img sin cat-${p.categoria || "otros"} ${clase}"><span class="ph">${CATS[p.categoria || "otros"][1]}</span></div>`;
+
 async function pintarCocina() {
   const el = $("cocina");
-  if (segmento === "menu") {
-    const menus = await api("/api/menus"); const m = menus.find((x) => x.semana === lunesDe(hoyISO()));
-    el.innerHTML = !m ? `<p class="vacio">No hay menú para esta semana. Pídeselo a Jarvis («hazme el menú de la semana»)
-      o díctale el tuyo.</p>` : `<h2>${esc(m.nombre)} <small>${m.autor === "jarvis" ? "de Jarvis" : "tuyo"}</small></h2>
-      <table class="menu">${m.dias.map((d, i) => `<tr><td>${DIAS_LARGOS[i]}<br><small class="num">${n(m.totales_dia[i].kcal)} kcal</small></td><td>${
-        d.map((t) => `<small>${MOMENTO[t.momento]}</small><br>${esc(t.plato || t.descripcion)}${t.raciones !== 1 ? ` ×${t.raciones}` : ""}`).join("<br>")}</td></tr>`).join("")}</table>`;
-  } else if (segmento === "platos") {
+  if (segmento === "menu") return pintarMenu(el);
+  if (segmento === "recetas") {
     const platos = await api("/api/platos");
-    el.innerHTML = platos.length ? `<ul class="lista">${platos.map((p) => `<li><span class="icono">🍽️</span><span class="tit">${esc(p.nombre)}<span class="sub">${
-      p.ingredientes.map((i) => esc(i.nombre)).join(", ") || macrosTexto(p)}</span></span><span class="der"><b class="num">${n(p.kcal)}</b> kcal<br>${macrosTexto(p)}</span></li>`).join("")}</ul>`
-      : `<p class="vacio">Sin platos. Dile a Jarvis «guarda esto como mi desayuno de siempre».</p>`;
-  } else if (segmento === "despensa") {
-    const ps = await api("/api/productos");
-    el.innerHTML = ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">🏷️</span><span class="tit">${esc(p.nombre)}<span class="sub">${
-      [p.marca, p.racion && `ración ${p.racion}${p.racion_g ? ` (${n(p.racion_g)} g)` : ""}`].filter(Boolean).map(esc).join(" · ")}</span></span>
-      <span class="der"><b class="num">${n(p.kcal)}</b> kcal/100 g<br>${macrosTexto(p)}</span></li>`).join("")}</ul>`
-      : `<p class="vacio">Vacía. Mándale a Jarvis una foto de la etiqueta de un producto.</p>`;
-  } else if (segmento === "gustos") {
-    const g = await api("/api/gustos");
-    const grupo = (k, t) => g[k].length ? `<h3>${t}</h3><div class="chips">${g[k].map((x) => `<span class="chip ${k}">${esc(x.alimento)}${
-      x.matiz ? ` <small>· ${esc(x.matiz)}</small>` : ""}</span>`).join("")}</div>` : "";
-    el.innerHTML = (grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones") + grupo("no", "No lo como"))
-      || `<p class="vacio">Todavía nada. Cuéntale a Jarvis lo que comes y lo que no.</p>`;
-  } else if (segmento === "probados") {
-    const ps = await api("/api/probados");
-    const VAL = { me_gusta: "👍", normal: "😐", no: "👎" };
-    el.innerHTML = ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">${p.valoracion ? VAL[p.valoracion] : "🧪"}</span>
-      <span class="tit">${esc(p.alimento)}<span class="sub">${[p.parecido_a && `parecido a ${p.parecido_a}`, p.nota].filter(Boolean).map(esc).join(" · ")
-      || (p.valoracion ? "" : "Propuesto, sin probar")}</span></span><span class="der num">${+p.fecha.slice(8, 10)}/${+p.fecha.slice(5, 7)}</span></li>`).join("")}</ul>`
-      : `<p class="vacio">Nada todavía. Jarvis te irá proponiendo cosas parecidas a lo que ya te gusta, una por semana como mucho.</p>`;
-  } else {
-    const ss = await api("/api/suplementos");
-    el.innerHTML = ss.length ? `<ul class="lista">${ss.map((s) => `<li><span class="icono">💊</span><span class="tit">${esc(s.nombre)}${
-      s.activo ? "" : " <small>(ahora no)</small>"}<span class="sub">${[s.marca, s.dosis, MOMENTO_SUPL[s.momento],
-      s.dias === "entreno" ? "solo días de entreno" : ""].filter(Boolean).map(esc).join(" · ")}</span></span></li>`).join("")}</ul>`
-      : `<p class="vacio">Sin suplementos. Mándale a Jarvis una foto del bote (creatina, omega 3…).</p>`;
+    el.innerHTML = platos.length ? platos.map((p) => `<div class="receta" data-plato="${p.id}"><span class="emo">${emojiPlato(p.nombre)}</span>
+      <span class="tit">${esc(p.nombre)}<span class="sub">${p.ingredientes.map((i) => esc(i.nombre)).join(", ") || "Sin ingredientes"}</span>${miniMacros(p)}</span>
+      <span class="der"><b class="num">${n(p.kcal)}</b>kcal</span></div>`).join("")
+      : `<div class="tarjeta"><p class="vacio">Sin recetas. Dile a Jarvis «guarda esto como mi desayuno de siempre» o pídele que te proponga alguna.</p></div>`;
+    window._platos = platos;
+    return;
   }
+  const ps = await api("/api/productos");
+  window._productos = ps;
+  const presentes = Object.keys(CATS).filter((c) => ps.some((p) => (p.categoria || "otros") === c));
+  if (filtro !== "todo" && filtro !== "prot" && !presentes.includes(filtro)) filtro = "todo";
+  el.innerHTML = `<input class="buscar" id="buscar" type="search" placeholder="Buscar en la despensa" value="${esc(busqueda)}" autocomplete="off">
+    <div class="filtros" id="filtros"><button data-f="todo">Todo</button><button data-f="prot">💪 Proteína alta</button>${
+      presentes.map((c) => `<button data-f="${c}">${CATS[c][1]} ${CATS[c][0]}</button>`).join("")}</div><div id="rejilla"></div>`;
+  $("buscar").addEventListener("input", (e) => { busqueda = e.target.value; pintarRejilla(); });
+  $("filtros").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; filtro = b.dataset.f; pintarRejilla(); });
+  pintarRejilla();
+}
+function pintarRejilla() {
+  const ps = window._productos || [];
+  document.querySelectorAll("#filtros button").forEach((b) => b.classList.toggle("activo", b.dataset.f === filtro));
+  const q = sinTilde(busqueda.trim());
+  const vis = ps.filter((p) => (filtro === "todo" || (filtro === "prot" ? protAlta(p) : (p.categoria || "otros") === filtro))
+    && (!q || sinTilde(`${p.nombre} ${p.marca || ""}`).includes(q)));
+  $("rejilla").innerHTML = !ps.length ? `<div class="tarjeta"><p class="vacio">La despensa está vacía. Mándale a Jarvis una foto de la etiqueta o del
+      código de barras de algo que comas a menudo: se guarda aquí con su foto y sus macros.</p></div>`
+    : !vis.length ? `<p class="vacio">Nada con ese filtro.</p>`
+    : `<div class="rejilla">${vis.map((p) => `<button class="prod" data-prod="${p.id}">${fotoProd(p)}<div class="info">
+        <div class="nom">${esc(p.nombre)}</div><div class="mar">${esc(p.marca || CATS[p.categoria || "otros"][0])}</div>
+        <div class="dat"><span><b class="num">${n(p.kcal)}</b> kcal</span>${protAlta(p) ? `<span class="etq">${n(p.proteina)} g prot</span>`
+          : `<span>${n(p.proteina)} g P</span>`}</div></div></button>`).join("")}</div>`;
+}
+$("cocina").addEventListener("click", (e) => {
+  const pr = e.target.closest("[data-prod]"); if (pr) return hojaProducto((window._productos || []).find((p) => p.id == pr.dataset.prod));
+  const pl = e.target.closest("[data-plato]"); if (pl) return hojaPlato((window._platos || []).find((p) => p.id == pl.dataset.plato));
+  const d = e.target.closest("[data-dia]"); if (d) { diaMenu = +d.dataset.dia; pintarCocina(); }
+  const c = e.target.closest("[data-a-compra]"); if (c) return pasarACompra(+c.dataset.aCompra);
+});
+
+async function pintarMenu(el) {
+  const lunes = lunesDe(hoyISO());
+  const [menus, platos] = await Promise.all([api(`/api/menus?semana=${lunes}`), api("/api/platos")]);
+  window._platos = platos;
+  const m = menus.find((x) => x.semana === lunes) || menus[0];
+  if (!m) { el.innerHTML = `<div class="tarjeta"><p class="vacio">No hay menú para esta semana. Pídeselo a Jarvis («hazme el menú de la semana»)
+      o díctale el tuyo.</p></div>`; return; }
+  const fechaDia = (i) => { const d = new Date(lunes + "T12:00:00"); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); };
+  const hoyI = (new Date(hoyISO() + "T12:00:00").getDay() + 6) % 7;
+  if (diaMenu >= m.dias.length) diaMenu = 0;
+  const tomas = m.dias[diaMenu] || [], tot = m.totales_dia[diaMenu] || {};
+  const r = await api(`/api/resumen?fecha=${fechaDia(diaMenu)}`).catch(() => null);
+  const o = r && r.objetivo || {};
+  const porId = Object.fromEntries(platos.map((p) => [p.id, p]));
+  el.innerHTML = `<div class="dias">${DIAS.map((d, i) => `<button data-dia="${i}" class="${i === diaMenu ? "activo" : ""} ${i === hoyI ? "hoy" : ""} ${
+      (m.dias[i] || []).length ? "lleno" : ""}">${d}<b>${+fechaDia(i).slice(8, 10)}</b><i></i></button>`).join("")}</div>
+    <div class="tarjeta"><div class="resumen" style="grid-template-columns:110px 1fr"><div class="anillo" style="width:110px;height:110px">${anillo(tot.kcal || 0, o.kcal, 110, true)}</div>
+      <div>${macro("Proteína", tot.proteina || 0, o.proteina, "var(--prot)")}${macro("Hidratos", tot.hidratos || 0, o.hidratos, "var(--hc)")}${
+        macro("Grasa", tot.grasa || 0, o.grasa, "var(--grasa)")}</div></div>
+      <div class="pildoras"><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
+        r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>` : ""}</div></div>
+    <div class="tarjeta">${tomas.length ? tomas.map((t) => { const p = porId[t.plato_id];
+      return `<div class="toma" ${p ? `data-plato="${p.id}" style="cursor:pointer"` : ""}><span class="emo icono" style="width:44px;height:44px;font-size:22px;border-radius:12px">${
+        emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit"><small>${MOMENTO[t.momento]}</small>${esc(t.plato || t.descripcion)}${
+        t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
+        p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span></div>`; }).join("")
+      : `<p class="vacio">Nada planeado este día.</p>`}</div>
+    <button class="boton suave" style="width:100%" data-a-compra="${m.id}">🛒 Pasar el menú a la compra</button>`;
+}
+async function pasarACompra(id) {
+  const r = await enviar(`/api/compra/desde-menu/${id}`, "POST");
+  avisar(r && r.anadidos ? `${r.anadidos.length} cosas añadidas a la compra${r.ya_estaban ? ` (${r.ya_estaban} ya estaban)` : ""}` : "Añadido a la compra");
+}
+
+// --- hoja inferior y apuntar --------------------------------------------------------------------------------------
+function abrirHoja(html) {
+  $("hoja-cuerpo").innerHTML = html; $("velo").hidden = false;
+  requestAnimationFrame(() => { $("velo").classList.add("ver"); $("hoja").classList.add("ver"); });
+}
+function cerrarHoja() {
+  $("velo").classList.remove("ver"); $("hoja").classList.remove("ver");
+  setTimeout(() => { $("velo").hidden = true; }, 250);
+}
+$("velo").onclick = cerrarHoja;
+let toque0 = null;
+$("hoja").addEventListener("touchstart", (e) => { toque0 = $("hoja").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+$("hoja").addEventListener("touchend", (e) => { if (toque0 != null && e.changedTouches[0].clientY - toque0 > 90) cerrarHoja(); toque0 = null; });
+function avisar(texto) {
+  const a = $("aviso-flota"); a.textContent = texto; a.classList.add("ver");
+  clearTimeout(avisar.t); avisar.t = setTimeout(() => a.classList.remove("ver"), 2200);
+}
+function cuandoApuntar() {
+  if (fecha === hoyISO()) return undefined;
+  return `${fecha}T${new Date().toLocaleTimeString("sv-SE", { timeZone: "Europe/Madrid" }).slice(0, 5)}:00`;
+}
+async function apuntar(cuerpo) {
+  await enviar("/api/comidas", "POST", { ...cuerpo, cuando: cuandoApuntar() });
+  cerrarHoja(); avisar("Apuntado ✓");
+  if ((location.hash || "#hoy") === "#hoy") pintarHoy();
+}
+const cuadros = (p, k = 1) => `<div class="cuadros"><div><b class="num">${n(p.kcal * k)}</b><span>kcal</span></div><div><b class="num">${
+  d1(p.proteina * k)}</b><span>prot.</span></div><div><b class="num">${d1(p.hidratos * k)}</b><span>hidratos</span></div><div><b class="num">${
+  d1(p.grasa * k)}</b><span>grasa</span></div></div>`;
+
+function hojaProducto(p) {
+  if (!p) return;
+  const opciones = [p.racion_g && { g: p.racion_g, t: racionTxt(p) },
+    p.racion_g && { g: p.racion_g * 2, t: `2 × ${n(p.racion_g)} g` }, { g: 100, t: "100 g" }, { g: 50, t: "50 g" }, { g: 200, t: "200 g" }]
+    .filter(Boolean).filter((o, i, a) => a.findIndex((x) => x.g === o.g) === i);
+  let gramos = opciones[0].g;
+  abrirHoja(`<div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto" alt="">`
+      : CATS[p.categoria || "otros"][1]}</div><div><h2>${esc(p.nombre)}</h2><p>${[p.marca, CATS[p.categoria || "otros"][0]].filter(Boolean).map(esc).join(" · ")}</p>
+      ${p.racion || p.racion_g ? `<p>Ración: ${esc(racionTxt(p))}</p>` : ""}</div></div>
+    <h3>Por 100 g</h3>${cuadros(p)}
+    ${[p.azucares != null && `Azúcares ${d1(p.azucares)} g`, p.fibra != null && `Fibra ${d1(p.fibra)} g`, p.sal != null && `Sal ${d1(p.sal)} g`]
+      .filter(Boolean).length ? `<div class="pildoras" style="margin:-4px 0 12px">${[p.azucares != null && `Azúcares <b>${d1(p.azucares)} g</b>`,
+      p.fibra != null && `Fibra <b>${d1(p.fibra)} g</b>`, p.sal != null && `Sal <b>${d1(p.sal)} g</b>`].filter(Boolean).map((x) => `<span class="pildora">${x}</span>`).join("")}</div>` : ""}
+    <h3>Apuntar</h3><div class="rapidas" id="rapidas">${opciones.map((o, i) => `<button data-g="${o.g}" class="${i ? "" : "activo"}">${esc(o.t)}</button>`).join("")}</div>
+    <div class="campo"><input id="gramos" type="number" inputmode="decimal" min="1" value="${gramos}"><span>gramos</span></div>
+    <div class="total"><span>Total</span><span id="total-prod"></span></div>
+    <button class="boton grande" id="apuntar-prod">Apuntar${fecha !== hoyISO() ? ` el ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</button>`);
+  const total = () => { const k = gramos / 100; $("total-prod").innerHTML = `<b class="num">${n(p.kcal * k)}</b> kcal · ${n(p.proteina * k)} g prot.`; };
+  total();
+  $("rapidas").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; gramos = +b.dataset.g; $("gramos").value = gramos;
+    document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", x === b)); total(); };
+  $("gramos").oninput = (e) => { gramos = +e.target.value || 0; document.querySelectorAll("#rapidas button").forEach((x) => x.classList.toggle("activo", +x.dataset.g === gramos)); total(); };
+  $("apuntar-prod").onclick = () => gramos > 0 && apuntar({ producto_id: p.id, gramos });
+}
+
+function hojaPlato(p) {
+  if (!p) return;
+  let raciones = 1;
+  abrirHoja(`<div class="cab"><div class="foto sin" style="--c:var(--acento-suave)">${emojiPlato(p.nombre)}</div><div><h2>${esc(p.nombre)}</h2>
+      <p>Por ración</p></div></div>${cuadros(p)}
+    ${p.ingredientes.length ? `<h3>Ingredientes</h3><ul class="lista" style="margin-bottom:12px">${p.ingredientes.map((i) => `<li><span class="tit">${esc(i.nombre)}</span>
+      <span class="der">${esc(i.cantidad || "")}</span></li>`).join("")}</ul>` : ""}
+    ${p.preparacion ? `<h3>Preparación</h3><p style="margin:0 0 12px;font-size:14px;white-space:pre-line">${esc(p.preparacion)}</p>` : ""}
+    <h3>Apuntar</h3><div class="rapidas" id="raciones">${[0.5, 1, 1.5, 2].map((r) => `<button data-r="${r}" class="${r === 1 ? "activo" : ""}">${
+      r === 0.5 ? "½ ración" : r === 1 ? "1 ración" : `${d1(r)} raciones`}</button>`).join("")}</div>
+    <div class="total"><span>Total</span><span id="total-plato"></span></div>
+    <button class="boton grande" id="apuntar-plato">Apuntar${fecha !== hoyISO() ? ` el ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</button>`);
+  const total = () => { $("total-plato").innerHTML = `<b class="num">${n(p.kcal * raciones)}</b> kcal · ${n(p.proteina * raciones)} g prot.`; };
+  total();
+  $("raciones").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; raciones = +b.dataset.r;
+    document.querySelectorAll("#raciones button").forEach((x) => x.classList.toggle("activo", x === b)); total(); };
+  $("apuntar-plato").onclick = () => apuntar({ plato_id: p.id, raciones });
+}
+
+// El «+» de Hoy: recientes, recetas, despensa o rápido (de menos a más esfuerzo)
+let pestanaMas = "recientes";
+async function hojaMas() {
+  pestanaMas = "recientes";
+  const desde = new Date(hoyISO() + "T12:00:00"); desde.setDate(desde.getDate() - 21);
+  const [comidas, platos, productos] = await Promise.all([api(`/api/comidas?desde=${desde.toISOString().slice(0, 10)}&hasta=${hoyISO()}`),
+    api("/api/platos"), api("/api/productos")]);
+  window._platos = platos; window._productos = productos;
+  const vistos = new Set(), recientes = [];
+  for (const c of comidas.slice().reverse()) { const k = sinTilde(c.descripcion); if (!vistos.has(k)) { vistos.add(k); recientes.push(c); } }
+  const fila = (attr, icono, tit, sub, kcal) => `<li ${attr} style="cursor:pointer">${icono}<span class="tit">${esc(tit)}<span class="sub">${sub}</span></span>
+    <span class="der"><b class="num">${n(kcal)}</b> kcal</span></li>`;
+  const cuerpo = {
+    recientes: () => recientes.length ? `<ul class="lista">${recientes.slice(0, 25).map((c, i) => fila(`data-rec="${i}"`, `<span class="icono">${emojiPlato(c.descripcion)}</span>`,
+      c.descripcion, macrosTexto(c), c.kcal)).join("")}</ul>` : `<p class="vacio">Aún no has apuntado nada estas semanas.</p>`,
+    recetas: () => platos.length ? `<ul class="lista">${platos.map((p) => fila(`data-plato="${p.id}"`, `<span class="icono">${emojiPlato(p.nombre)}</span>`,
+      p.nombre, macrosTexto(p), p.kcal)).join("")}</ul>` : `<p class="vacio">Sin recetas guardadas.</p>`,
+    despensa: () => productos.length ? `<input class="buscar" id="buscar-mas" type="search" placeholder="Buscar producto" autocomplete="off"><ul class="lista" id="lista-mas">${
+      productos.map((p) => fila(`data-prod="${p.id}" data-txt="${esc(sinTilde(`${p.nombre} ${p.marca || ""}`))}"`, p.foto
+        ? `<span class="icono" style="background:#fff;overflow:hidden"><img src="/api/productos/${p.id}/foto" alt="" style="width:30px;height:30px;object-fit:contain"></span>`
+        : `<span class="icono">${CATS[p.categoria || "otros"][1]}</span>`, p.nombre, [p.marca, "por 100 g"].filter(Boolean).map(esc).join(" · "), p.kcal)).join("")}</ul>`
+      : `<p class="vacio">La despensa está vacía.</p>`,
+    rapido: () => `<div class="formu"><div class="campo ancho"><input id="r-desc" placeholder="Qué has comido" autocomplete="off"></div>
+      ${[["kcal", "kcal"], ["proteina", "g prot."], ["hidratos", "g hidratos"], ["grasa", "g grasa"]].map(([k, t]) =>
+        `<div class="campo"><input id="r-${k}" type="number" inputmode="decimal" min="0" placeholder="0"><span>${t}</span></div>`).join("")}</div>
+      <p class="vacio" style="margin:10px 0">Si no sabes los números, cuéntaselo a Jarvis y los estima él.</p>
+      <button class="boton grande" id="apuntar-rapido">Apuntar</button>`,
+  };
+  const pintar = () => {
+    $("hoja-cuerpo").innerHTML = `<h2 style="margin-bottom:12px">Apuntar${fecha !== hoyISO() ? ` · ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</h2>
+      <div class="segmentos" id="seg-mas">${[["recientes", "Recientes"], ["recetas", "Recetas"], ["despensa", "Despensa"], ["rapido", "Rápido"]]
+        .map(([k, t]) => `<button data-m="${k}" class="${k === pestanaMas ? "activo" : ""}">${t}</button>`).join("")}</div>${cuerpo[pestanaMas]()}`;
+    $("seg-mas").onclick = (e) => { const b = e.target.closest("button"); if (b) { pestanaMas = b.dataset.m; pintar(); } };
+    if ($("buscar-mas")) $("buscar-mas").oninput = (e) => { const q = sinTilde(e.target.value.trim());
+      document.querySelectorAll("#lista-mas li").forEach((li) => { li.hidden = q && !li.dataset.txt.includes(q); }); };
+    if ($("apuntar-rapido")) $("apuntar-rapido").onclick = () => {
+      const v = (k) => +($("r-" + k).value || 0), desc = $("r-desc").value.trim();
+      if (!desc || !v("kcal")) { avisar("Pon qué es y sus kcal"); return; }
+      apuntar({ descripcion: desc, kcal: v("kcal"), proteina: v("proteina"), hidratos: v("hidratos"), grasa: v("grasa") });
+    };
+  };
+  abrirHoja(""); pintar();
+  $("hoja-cuerpo").onclick = (e) => {
+    const r = e.target.closest("[data-rec]");
+    if (r) { const c = recientes[+r.dataset.rec]; return apuntar({ descripcion: c.descripcion, kcal: c.kcal, proteina: c.proteina, hidratos: c.hidratos, grasa: c.grasa }); }
+    const pr = e.target.closest("li[data-prod]"); if (pr) return hojaProducto(productos.find((p) => p.id == pr.dataset.prod));
+    const pl = e.target.closest("li[data-plato]"); if (pl) return hojaPlato(platos.find((p) => p.id == pl.dataset.plato));
+  };
+}
+$("fab").onclick = () => hojaMas().catch((e) => console.error(e));
+
+// --- gustos y suplementos (desde Progreso) -----------------------------------------------------------------------
+const volver = (a) => `<button class="volver" onclick="location.hash='#${a}'">‹ ${TITULOS[a]}</button>`;
+async function pintarGustos() {
+  const [g, ps] = await Promise.all([api("/api/gustos"), api("/api/probados")]);
+  const grupo = (k, t) => g[k].length ? `<h3>${t}</h3><div class="chips">${g[k].map((x) => `<span class="chip ${k}">${esc(x.alimento)}${
+    x.matiz ? ` <small>· ${esc(x.matiz)}</small>` : ""}</span>`).join("")}</div>` : "";
+  const VAL = { me_gusta: "👍", normal: "😐", no: "👎" };
+  $("gustos").innerHTML = `${volver("progreso")}<div class="tarjeta"><h2>Tus gustos</h2>${(grupo("me_gusta", "Me gusta") + grupo("a_veces", "A veces / con condiciones")
+      + grupo("no", "No lo como")) || `<p class="vacio">Todavía nada. Cuéntale a Jarvis lo que comes y lo que no.</p>`}</div>
+    <div class="tarjeta"><h2>Probados <small>uno nuevo por semana como mucho</small></h2>${ps.length ? `<ul class="lista">${ps.map((p) => `<li><span class="icono">${
+      p.valoracion ? VAL[p.valoracion] : "🧪"}</span><span class="tit">${esc(p.alimento)}<span class="sub">${[p.parecido_a && `parecido a ${p.parecido_a}`, p.nota]
+      .filter(Boolean).map(esc).join(" · ") || (p.valoracion ? "" : "Propuesto, sin probar")}</span></span><span class="der num">${+p.fecha.slice(8, 10)}/${+p.fecha.slice(5, 7)}</span></li>`).join("")}</ul>`
+      : `<p class="vacio">Nada todavía. Jarvis te irá proponiendo cosas parecidas a lo que ya te gusta.</p>`}</div>`;
+}
+async function pintarSuplementos() {
+  const ss = await api("/api/suplementos");
+  $("suplementos").innerHTML = `${volver("progreso")}<div class="tarjeta">${ss.length ? `<ul class="lista">${ss.map((s) => `<li><span class="icono">💊</span><span class="tit">${
+    esc(s.nombre)}${s.activo ? "" : " <small>(ahora no)</small>"}<span class="sub">${[s.marca, s.dosis, MOMENTO_SUPL[s.momento],
+    s.dias === "entreno" ? "solo días de entreno" : ""].filter(Boolean).map(esc).join(" · ")}</span></span></li>`).join("")}</ul>`
+    : `<p class="vacio">Sin suplementos. Mándale a Jarvis una foto del bote (creatina, omega 3…).</p>`}</div>`;
 }
 
 // --- compra ----------------------------------------------------------------------------------------------------

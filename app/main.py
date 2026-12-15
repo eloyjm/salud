@@ -290,7 +290,7 @@ def cambiar_dia(fecha: str, dia: Dia):
         return _dia(c, date.fromisoformat(f))
 
 
-app.include_router(cocina.crear_router(lambda: _bd()))
+app.include_router(cocina.crear_router(lambda: _bd(), DATOS / "fotos"))
 app.include_router(suplementos.crear_router(lambda: _bd(), _fecha,
                                             lambda c, d: _es_entreno(_perfil(c), _dia(c, d), d)))
 

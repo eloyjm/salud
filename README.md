@@ -38,7 +38,10 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
 - Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
   `PUT|DELETE /api/productos/<id>`, `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el
-  código); `GET|POST /api/platos`, `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
+  código), `GET /api/productos/<id>/foto` (la de Open Food Facts, bajada al guardar un producto con código de barras
+  a `datos/fotos/productos`; es una caché fuera de la copia), `POST /api/productos/fotos` (baja las que falten); cada
+  producto lleva `categoria` (proteina, lacteos, cereales, fruta_verdura, snacks, bebidas, salsas, otros; si no se
+  da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos`, `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
   `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>`, `POST /api/compra/limpiar`,
   `POST /api/compra/desde-menu/<id>`; `GET|POST /api/probados` (con valoración pasa a gustos)
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
