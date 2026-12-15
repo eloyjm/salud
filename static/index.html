@@ -157,8 +157,8 @@
           box-shadow: var(--sombra); display: flex; flex-direction: column; text-align: left; padding: 0; font: inherit;
           color: inherit; transition: transform .12s; }
   .prod:active { transform: scale(.97); }
-  .prod .img { aspect-ratio: 5 / 4; background: #fff; display: grid; place-items: center; position: relative; }
-  .prod .img img { width: 84%; height: 84%; object-fit: contain; }
+  .prod .img { aspect-ratio: 5 / 4; background: #fff; display: grid; place-items: center; position: relative; overflow: hidden; flex: none; }
+  .prod .img img { position: absolute; inset: 0; margin: auto; max-width: 84%; max-height: 84%; object-fit: contain; }
   .prod .info { margin-top: auto; }
   .prod .img .ph { font-size: 46px; }
   .prod .img.sin { background: var(--c, var(--fondo)); }
