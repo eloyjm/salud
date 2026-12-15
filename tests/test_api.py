@@ -518,3 +518,28 @@ def test_cantidad_de_lo_comido(cliente):
                                            "proteina": 13, "hidratos": 0, "grasa": 14}).json()
     assert c["cantidad"] == "2 huevos"
     assert cliente.patch(f"/api/comidas/{c['id']}", json={"cantidad": "3 huevos"}).json()["cantidad"] == "3 huevos"
+
+
+def test_menu_del_dia_para_el_widget(cliente):
+    pasta = _plato(cliente)
+    yogur = cliente.post("/api/platos", json={"nombre": "Yogur", "kcal": 100, "proteina": 10, "hidratos": 5,
+                                              "grasa": 2, "porciones": [{"texto": "1 yogur", "raciones": 1}]}).json()
+    dias = [[]] * 7
+    dias[1] = [{"momento": "cena", "plato_id": yogur["id"]}, {"momento": "comida", "plato_id": pasta["id"], "raciones": 2},
+               {"momento": "comida", "plato_id": yogur["id"]}, {"momento": "merienda", "descripcion": "fruta"}]
+    cliente.post("/api/menus", json={"nombre": "S", "semana": "2026-12-14", "dias": dias})
+    # el martes 15: uno de los dos yogures ya está apuntado
+    c = cliente.post("/api/comidas", json={"plato_id": yogur["id"], "cuando": "2026-12-15T14:30:00"}).json()
+    r = cliente.get("/api/menu/hoy?fecha=2026-12-15").json()
+    assert r["menu"] == "S" and [x["momento"] for x in r["comidas"]] == ["comida", "merienda", "cena"]
+    comida = r["comidas"][0]
+    assert comida["kcal"] == 2 * pasta["kcal"] + 100
+    assert [(p["nombre"], p["cantidad"], p["comida_id"]) for p in comida["platos"]] == [
+        ("Pasta con pollo", "×2", None), ("Yogur", "1 yogur", c["id"])]
+    assert r["comidas"][1]["platos"][0] == {"plato_id": None, "nombre": "fruta", "raciones": 1, "cantidad": None,
+                                            "kcal": None, "proteina": None, "comida_id": None}
+    assert r["comidas"][2]["platos"][0]["comida_id"] is None          # el segundo yogur, aún no
+    assert r["kcal"] == 2 * pasta["kcal"] + 200
+    assert cliente.get("/api/menu/hoy?fecha=2027-01-04").json() == {"fecha": "2027-01-04", "menu": None,
+                                                                   "comidas": [], "kcal": 0, "proteina": 0}
+    assert cliente.get("/api/menu/hoy?fecha=ayer").status_code == 400
