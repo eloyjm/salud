@@ -471,30 +471,33 @@ def test_cambiar_un_producto_conserva_su_supermercado(cliente):
 
 
 def test_recetas_disponibles(cliente):
-    """Falta lo que está por comprar; con «queda algo» o ya comprado, no. Se casa por producto o por el nombre."""
-    pan = cliente.post("/api/productos", json={"nombre": "Pan de hamburguesa brioche", "kcal": 300, "proteina": 9,
-                                               "hidratos": 50, "grasa": 6}).json()
+    """Falta lo que se ha acabado o no llega a una ración según las existencias; sin existencias, no se sabe y no
+    falta. Por producto_id o por el nombre del producto; lo que no se compra, nunca."""
+    def producto(nombre):
+        return cliente.post("/api/productos", json={"nombre": nombre, "kcal": 300, "proteina": 9, "hidratos": 50,
+                                                    "grasa": 6}).json()["id"]
+    pan, queso, huevos = producto("Pan brioche"), producto("Queso en lonchas"), producto("Huevos")
     plato = {"kcal": 500, "proteina": 30, "hidratos": 40, "grasa": 20}
     cliente.post("/api/platos", json={**plato, "nombre": "Burger", "ingredientes": [
-        {"nombre": "Pan brioche", "producto_id": pan["id"]}, {"nombre": "Queso en loncha cuadrada"},
+        {"nombre": "Pan", "producto_id": pan, "gramos": 80}, {"nombre": "Queso en lonchas", "gramos": 20},
         {"nombre": "Ketchup casero", "comprar": False}]})
-    cliente.post("/api/platos", json={**plato, "nombre": "Tostadas", "ingredientes": [{"nombre": "Pan"}]})
     cliente.post("/api/platos", json={**plato, "nombre": "Tortilla", "ingredientes": [{"nombre": "Huevos"}]})
-    a = cliente.post("/api/compra", json={"articulo": "Pan de hamburguesa brioche El Molino de Dia"}).json()
-    assert a["producto_id"] == pan["id"]                                         # se reconoce el producto
-    q = cliente.post("/api/compra", json={"articulo": "Queso en lonchas cuadradas (Dia)"}).json()
-    h = cliente.post("/api/compra", json={"articulo": "Huevos (Dia)"}).json()
 
     def faltan():
         return {p["nombre"]: p["faltan"] for p in cliente.get("/api/platos").json()}
-    assert faltan() == {"Burger": ["Pan brioche", "Queso en loncha cuadrada"], "Tostadas": [],   # «Pan» no es el brioche
-                        "Tortilla": ["Huevos"]}
-    cliente.patch(f"/api/compra/{q['id']}", json={"queda": True})                # se está gastando, pero queda
-    cliente.patch(f"/api/compra/{h['id']}", json={"hecho": True})
-    assert faltan() == {"Burger": ["Pan brioche"], "Tostadas": [], "Tortilla": []}
-    assert next(x for x in cliente.get("/api/compra").json() if x["id"] == q["id"])["queda"] == 1
-    cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True})
-    assert faltan()["Burger"] == []
+
+    def quedan(id, g):
+        assert cliente.put(f"/api/productos/{id}/existencias", json={"existencias": g}).status_code == 200
+    assert faltan() == {"Burger": [], "Tortilla": []}                            # sin existencias, no se sabe
+    quedan(pan, 50)                                                              # no llega a una ración
+    quedan(queso, 0)
+    quedan(huevos, 300)
+    assert faltan() == {"Burger": ["Pan", "Queso en lonchas"], "Tortilla": []}
+    quedan(pan, 300)
+    quedan(queso, 100)
+    assert faltan() == {"Burger": [], "Tortilla": []}
+    a = cliente.post("/api/compra", json={"articulo": "Pan brioche El Molino de Dia"}).json()
+    assert a["producto_id"] == pan                                               # se reconoce el producto
 
 
 def test_cantidad_de_lo_comido(cliente):
@@ -508,3 +511,22 @@ def test_cantidad_de_lo_comido(cliente):
                                            "proteina": 13, "hidratos": 0, "grasa": 14}).json()
     assert c["cantidad"] == "2 huevos"
     assert cliente.patch(f"/api/comidas/{c['id']}", json={"cantidad": "3 huevos"}).json()["cantidad"] == "3 huevos"
+
+
+def test_migracion_sin_queda(cliente, tmp_path):
+    """Una lista de antes, con `queda`: se quita la columna y lo demás sigue."""
+    import importlib
+    import sqlite3
+
+    from fastapi.testclient import TestClient
+
+    import app.main
+    cliente.post("/api/compra", json={"articulo": "Pan"})
+    with sqlite3.connect(tmp_path / "salud.db") as c:
+        c.execute("ALTER TABLE compra ADD COLUMN queda INTEGER NOT NULL DEFAULT 0")
+    c.close()
+    for _ in range(2):   # repetible
+        importlib.reload(app.main)
+    [a] = TestClient(app.main.app).get("/api/compra").json()
+    assert a["articulo"] == "Pan" and "queda" not in a
+
