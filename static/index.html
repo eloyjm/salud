@@ -26,13 +26,13 @@
   :root {
     --fondo:#f4f3ef; --tarjeta:#fff; --texto:#17171a; --suave:#6d6d73; --tenue:#a3a3a8; --linea:#e6e4de;
     --acento:#2f7a55; --acento-suave:#e3f1e9;
-    --kcal:#2f7a55; --prot:#3b63b5; --hc:#d0912c; --grasa:#b4505f; --peso:#6553b8; --supl:#2a8a8a;
+    --kcal:#2f7a55; --prot:#3b63b5; --hc:#d0912c; --grasa:#b4505f; --peso:#6553b8; --supl:#2a8a8a; --falta:#c0392b;
     --sombra: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.05);
   }
   :root[data-tema=oscuro] {
     color-scheme: dark; --fondo:#101010; --tarjeta:#1c1c1e; --texto:#f2f2f4; --suave:#a0a0a7; --tenue:#6a6a70; --linea:#2c2c2e;
             --acento:#5cc58f; --acento-suave:#1d3328; --kcal:#5cc58f; --prot:#7ea1f0; --hc:#f0b65a; --grasa:#ea8492;
-            --peso:#ab9df5; --supl:#5cc9c9; --sombra: none;
+            --peso:#ab9df5; --supl:#5cc9c9; --falta:#ff7a6e; --sombra: none;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--fondo); color: var(--texto);
@@ -192,6 +192,10 @@
   .receta .sub { display: block; font-weight: 400; color: var(--suave); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .receta .der { text-align: right; font-size: 12px; color: var(--suave); }
   .receta .der b { display: block; font-size: 16px; color: var(--texto); }
+  .receta .falta { display: block; color: var(--falta); font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modo-receta { margin: 0 0 10px; }
+  ul.lista li.falta .tit { color: var(--falta); text-decoration: line-through; }
+  ul.lista li.falta .der { color: var(--falta); }
   .mini-macros { display: flex; gap: 8px; margin-top: 4px; font-size: 12px; }
   .mini-macros span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; background: var(--c); }
 
@@ -294,6 +298,9 @@
 #compra details.comprado summary { font-size: 15px; font-weight: 600; color: var(--suave); cursor: pointer; padding: 6px 0; }
 #compra details.comprado summary small { font-weight: 400; margin-left: 6px; }
 #compra h3 small { font-size: 12px; font-weight: 400; color: var(--suave); }
+#compra .queda { border: 1px solid var(--linea); background: none; color: var(--suave); font: inherit; font-size: 12px;
+  border-radius: 99px; padding: 1px 9px; margin-top: 4px; cursor: pointer; }
+#compra .queda.si { background: var(--acento-suave); border-color: transparent; color: var(--acento); font-weight: 600; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
 </style>
 </head>
@@ -541,7 +548,7 @@ async function pintarEntreno() {
 }
 
 // --- cocina ---------------------------------------------------------------------------------------------------
-let filtroReceta = "todo";
+let filtroReceta = "todo", modoReceta = "todas";
 const TIPOS = { desayuno: ["Desayunos", "☕", "Desayuno"], primero: ["Primeros", "🥣", "Primer plato"],
                 principal: ["Principales", "🍽️", "Plato principal"], acompanamiento: ["Acompañamientos", "🥔", "Acompañamiento"],
                 postre: ["Postres", "🍮", "Postre"], merienda: ["Meriendas y snacks", "🥪", "Merienda o snack"] };
@@ -578,18 +585,27 @@ async function pintarCocina() {
   if (segmento === "recetas") {
     const platos = await api("/api/platos");
     window._platos = platos;
-    const presentes = Object.keys(TIPOS).filter((t) => platos.some((p) => (p.tipo || "principal") === t));
+    // Disponibles: sin ningún ingrediente por comprar (lo marcado «queda algo» en la compra no cuenta como falta)
+    const visibles = modoReceta === "disponibles" ? platos.filter((p) => !(p.faltan || []).length) : platos;
+    const presentes = Object.keys(TIPOS).filter((t) => visibles.some((p) => (p.tipo || "principal") === t));
     if (filtroReceta !== "todo" && !presentes.includes(filtroReceta)) filtroReceta = "todo";
     const tarjeta = (p) => `<div class="receta" data-plato="${p.id}"><span class="emo">${emojiPlato(p.nombre)}</span>
-      <span class="tit">${esc(p.nombre)}<span class="sub">${p.ingredientes.map((i) => esc(i.nombre)).join(", ") || "Sin ingredientes"}</span>${miniMacros(p)}</span>
+      <span class="tit">${esc(p.nombre)}${(p.faltan || []).length ? `<span class="falta">Falta: ${p.faltan.map(esc).join(", ")}</span>`
+        : `<span class="sub">${p.ingredientes.map((i) => esc(i.nombre)).join(", ") || "Sin ingredientes"}</span>`}${miniMacros(p)}</span>
       <span class="der"><b class="num">${n(p.kcal)}</b>kcal</span></div>`;
+    const nDisp = platos.filter((p) => !(p.faltan || []).length).length;
     el.innerHTML = !platos.length ? `<div class="tarjeta"><p class="vacio">Sin recetas. Dile a Jarvis «guarda esto como mi desayuno de siempre» o pídele que te proponga alguna.</p></div>`
-      : `<div class="filtros" id="filtros-receta"><button data-f="todo" class="${filtroReceta === "todo" ? "activo" : ""}">Todas</button>${presentes.map((t) =>
+      : `<div class="segmentos modo-receta" id="modo-receta"><button data-m="todas" class="${modoReceta === "todas" ? "activo" : ""}">Todas</button><button
+          data-m="disponibles" class="${modoReceta === "disponibles" ? "activo" : ""}">Disponibles (${nDisp})</button></div>` +
+        (!visibles.length ? `<p class="vacio">Ninguna receta tiene todo en casa: a todas les falta algo de la lista de la compra.</p>` : "") +
+        `<div class="filtros" id="filtros-receta"><button data-f="todo" class="${filtroReceta === "todo" ? "activo" : ""}">Todas</button>${presentes.map((t) =>
           `<button data-f="${t}" class="${filtroReceta === t ? "activo" : ""}">${TIPOS[t][1]} ${TIPOS[t][0]}</button>`).join("")}</div>` +
         presentes.filter((t) => filtroReceta === "todo" || filtroReceta === t).map((t) => `<div class="momento" style="margin:14px 4px 8px">${TIPOS[t][0]}</div>${
-          platos.filter((p) => (p.tipo || "principal") === t).map(tarjeta).join("")}`).join("");
+          visibles.filter((p) => (p.tipo || "principal") === t).map(tarjeta).join("")}`).join("");
     const f = $("filtros-receta");
     if (f) f.onclick = (e) => { const x = e.target.closest("button"); if (x) { filtroReceta = x.dataset.f; pintarCocina(); } };
+    const mr = $("modo-receta");
+    if (mr) mr.onclick = (e) => { const x = e.target.closest("button"); if (x) { modoReceta = x.dataset.m; pintarCocina(); } };
     return;
   }
   const ps = await api("/api/productos");
@@ -781,8 +797,11 @@ function hojaPlato(p, planeadas) {
     <h3>¿Cuánto has comido?</h3><div class="rapidas" id="raciones">${porciones.map((x, i) => `<button data-i="${i}" class="${i === elegida ? "activo" : ""}">${esc(x.texto)}</button>`).join("")}</div>
     <div id="cuadros-plato" style="margin-top:4px"></div>
     <button class="boton grande" id="apuntar-plato">Apuntar como comido${fecha !== hoyISO() ? ` el ${+fecha.slice(8, 10)}/${+fecha.slice(5, 7)}` : ""}</button>
-    ${p.ingredientes.length ? `<h3 style="margin-top:18px">Ingredientes por ración</h3><ul class="lista" style="margin-bottom:12px">${p.ingredientes.map((i) => `<li><span class="tit">${esc(i.nombre)}</span>
-      <span class="der">${esc(i.cantidad || "")}</span></li>`).join("")}</ul>` : ""}
+    ${p.ingredientes.length ? `<h3 style="margin-top:18px">Ingredientes por ración</h3>${(p.faltan || []).length
+      ? `<p class="vacio" style="margin:0 0 8px;color:var(--falta)">En rojo, lo que está en la lista de la compra por comprar.</p>` : ""}<ul class="lista" style="margin-bottom:12px">${
+      p.ingredientes.map((i) => { const falta = (p.faltan || []).includes(i.nombre);
+        return `<li class="${falta ? "falta" : ""}"><span class="tit">${esc(i.nombre)}</span>
+      <span class="der">${falta ? "por comprar" : esc(i.cantidad || "")}</span></li>`; }).join("")}</ul>` : ""}
     ${p.preparacion ? `<h3>Preparación</h3><p style="margin:0 0 12px;font-size:14px;white-space:pre-line">${esc(p.preparacion)}</p>` : ""}
     `);
   const total = () => { $("cuadros-plato").innerHTML = cuadros(p, raciones); };
@@ -878,7 +897,8 @@ async function pintarCompra() {
     const [coger, necesitas] = (a.cantidad || "").split(" · necesitas ");
     return `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
-    <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}</span>
+    <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}${a.hecho ? ""
+      : `<button class="queda ${a.queda ? "si" : ""}" data-queda="${a.id}" data-si="${a.queda ? 1 : ""}">${a.queda ? "✓ Aún queda algo" : "¿Aún queda algo?"}</button>`}</span>
     <span class="der coger">${esc(coger || "")}</span></li>`; };
   // Arriba lo que falta, por supermercado; lo comprado, todo junto al final
   const pendientes = SUPERMERCADOS.map(([s, titulo]) => {
@@ -890,6 +910,8 @@ async function pintarCompra() {
     || `<p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p>`;
 }
 $("compra").addEventListener("click", async (e) => {
+  const q = e.target.closest("[data-queda]");
+  if (q) { await enviar(`/api/compra/${q.dataset.queda}`, "PATCH", { queda: !q.dataset.si }); return pintarCompra(); }
   const b = e.target.closest("[data-compra]"); if (!b) return;
   await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho }); pintarCompra();
 });

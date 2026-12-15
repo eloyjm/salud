@@ -486,16 +486,46 @@ def test_cambiar_un_producto_conserva_su_supermercado(cliente):
     assert cliente.patch("/api/productos/99", json={"supermercado": "Dia"}).status_code == 404
 
 
-def test_migracion_supermercado(cliente, tmp_path):
-    """Una BD de antes: se añade la columna y todo queda sin asignar."""
+def test_recetas_disponibles(cliente):
+    """Falta lo que está por comprar; con «queda algo» o ya comprado, no. Se casa por producto o por el nombre."""
+    pan = cliente.post("/api/productos", json={"nombre": "Pan de hamburguesa brioche", "kcal": 300, "proteina": 9,
+                                               "hidratos": 50, "grasa": 6}).json()
+    plato = {"kcal": 500, "proteina": 30, "hidratos": 40, "grasa": 20}
+    cliente.post("/api/platos", json={**plato, "nombre": "Burger", "ingredientes": [
+        {"nombre": "Pan brioche", "producto_id": pan["id"]}, {"nombre": "Queso en loncha cuadrada"},
+        {"nombre": "Ketchup casero", "comprar": False}]})
+    cliente.post("/api/platos", json={**plato, "nombre": "Tostadas", "ingredientes": [{"nombre": "Pan"}]})
+    cliente.post("/api/platos", json={**plato, "nombre": "Tortilla", "ingredientes": [{"nombre": "Huevos"}]})
+    a = cliente.post("/api/compra", json={"articulo": "Pan de hamburguesa brioche El Molino de Dia"}).json()
+    assert a["producto_id"] == pan["id"]                                         # se reconoce el producto
+    q = cliente.post("/api/compra", json={"articulo": "Queso en lonchas cuadradas (Dia)"}).json()
+    h = cliente.post("/api/compra", json={"articulo": "Huevos (Dia)"}).json()
+
+    def faltan():
+        return {p["nombre"]: p["faltan"] for p in cliente.get("/api/platos").json()}
+    assert faltan() == {"Burger": ["Pan brioche", "Queso en loncha cuadrada"], "Tostadas": [],   # «Pan» no es el brioche
+                        "Tortilla": ["Huevos"]}
+    cliente.patch(f"/api/compra/{q['id']}", json={"queda": True})                # se está gastando, pero queda
+    cliente.patch(f"/api/compra/{h['id']}", json={"hecho": True})
+    assert faltan() == {"Burger": ["Pan brioche"], "Tostadas": [], "Tortilla": []}
+    assert next(x for x in cliente.get("/api/compra").json() if x["id"] == q["id"])["queda"] == 1
+    cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True})
+    assert faltan()["Burger"] == []
+
+
+def test_migracion_compra(cliente, tmp_path):
+    """Una lista de antes: se añaden las columnas y se reconoce el producto de cada artículo."""
     import sqlite3
     import app.main
-    cliente.post("/api/compra", json={"articulo": "Pan"})
+    p = cliente.post("/api/productos", json={"nombre": "Picos de pan", "kcal": 400, "proteina": 12, "hidratos": 70,
+                                             "grasa": 8}).json()
+    cliente.post("/api/compra", json={"articulo": "Picos de pan El Molino (normales)"})
     with sqlite3.connect(tmp_path / "salud.db") as c:
-        for tabla in ("productos", "compra"):
-            c.execute(f"ALTER TABLE {tabla} DROP COLUMN supermercado")
+        for col in ("producto_id", "queda"):
+            c.execute(f"ALTER TABLE compra DROP COLUMN {col}")
     c.close()
     for _ in range(2):   # repetible
         importlib.reload(app.main)
-    lista = TestClient(app.main.app).get("/api/compra").json()
-    assert [(a["articulo"], a["supermercado"]) for a in lista] == [("Pan", None)]
+    [a] = TestClient(app.main.app).get("/api/compra").json()
+    assert (a["producto_id"], a["queda"]) == (p["id"], 0)
+
