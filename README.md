@@ -39,7 +39,9 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
   `PUT|DELETE /api/productos/<id>`, `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el
   código), `GET /api/productos/<id>/foto` (la de Open Food Facts, bajada al guardar un producto con código de barras
-  a `datos/fotos/productos`; es una caché fuera de la copia), `POST /api/productos/fotos` (baja las que falten); cada
+  a `datos/fotos/productos`; es una caché fuera de la copia), `GET /api/productos/<id>/fotos-candidatas` (busca en Open Food Facts por nombre y marca),
+  `PUT /api/productos/<id>/foto` ({url} de una candidata) y `POST /api/productos/<id>/foto` (cuerpo: la imagen),
+  `POST /api/productos/fotos` (baja las que falten); cada
   producto lleva `envase` y `envase_g` (cómo se compra; de Open Food Facts si tiene código) y `categoria` (proteina, lacteos, cereales, fruta_verdura, snacks, bebidas, salsas, otros; si no se
   da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos` (con `tipo`: desayuno, primero, principal, acompanamiento, postre, merienda;
   si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se

@@ -306,7 +306,7 @@ def test_categoria_y_foto_de_open_food_facts(cliente, monkeypatch, tmp_path):
     monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(off))
     assert cliente.get("/api/productos/codigo/8480000123456").json()["producto"]["categoria"] == "lacteos"
     p = cliente.post("/api/productos", json=YOGUR).json()
-    assert p["categoria"] == "lacteos" and p["foto"] == f"{p['id']}.jpg"
+    assert p["categoria"] == "lacteos" and p["foto"].startswith(f"{p['id']}-") and p["foto"].endswith(".jpg")
     r = cliente.get(f"/api/productos/{p['id']}/foto")
     assert r.status_code == 200 and r.content == JPG
     # sin código de barras: sin foto, y la categoría por el nombre
@@ -404,3 +404,35 @@ def test_compra_unidades():
     assert para_comprar("Minipizzas", 225, mini) == "1 × caja de 9 · necesitas 8 minipizzas"
     assert para_comprar("Patata", 600, None) == "~600 g"
     assert para_comprar("Whey", 210, {"racion": "1 dosificador de 70 ml (30 g)", "racion_g": 30}) == "~210 g"
+
+
+def test_buscar_elegir_y_subir_foto(cliente, monkeypatch, tmp_path):
+    import httpx
+    from app import cocina
+    URL = "https://images.openfoodfacts.org/images/products/848/000/080/8943/front_es.43.400.jpg"
+    buscados = []
+
+    def off(req):
+        if req.url.path == "/cgi/search.pl":
+            buscados.append(req.url.params["search_terms"])
+            return httpx.Response(200, json={"products": [
+                {"code": "8480000808943", "product_name": "4 piadinas", "brands": "Hacendado", "image_front_url": URL},
+                {"code": "1", "product_name": "sin foto"},
+                {"code": "2", "product_name": "foto rara", "image_front_url": "https://malo.example/x.jpg"}]})
+        return httpx.Response(200, content=b"\xff\xd8piadina", headers={"content-type": "image/jpeg"})
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(off))
+    p = cliente.post("/api/productos", json={"nombre": "Piadinas (para pizza)", "marca": "Hacendado (Mercadona)",
+                                             "kcal": 300, "proteina": 8, "hidratos": 50, "grasa": 7}).json()
+    cand = cliente.get(f"/api/productos/{p['id']}/fotos-candidatas").json()
+    assert buscados == ["Piadinas Hacendado", "Piadinas"] and [x["url"] for x in cand] == [URL]
+    assert cliente.put(f"/api/productos/{p['id']}/foto", json={"url": "https://malo.example/x.jpg"}).status_code == 400
+    elegida = cliente.put(f"/api/productos/{p['id']}/foto", json={"url": URL}).json()["foto"]
+    assert cliente.get(f"/api/productos/{p['id']}/foto").content == b"\xff\xd8piadina"
+    # una foto propia sustituye a la anterior (y la vieja se borra)
+    r = cliente.post(f"/api/productos/{p['id']}/foto", content=b"\xff\xd8mia", headers={"content-type": "image/jpeg"})
+    assert r.status_code == 200 and r.json()["foto"] != elegida
+    assert not (tmp_path / "fotos" / "productos" / elegida).exists()
+    assert cliente.get(f"/api/productos/{p['id']}/foto").content == b"\xff\xd8mia"
+    assert cliente.post(f"/api/productos/{p['id']}/foto", content=b"x", headers={"content-type": "text/plain"}).status_code == 415
+    monkeypatch.setattr(cocina, "TRANSPORTE_OFF", httpx.MockTransport(lambda req: httpx.Response(503)))
+    assert cliente.get(f"/api/productos/{p['id']}/fotos-candidatas").status_code == 503

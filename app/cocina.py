@@ -13,16 +13,18 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
 - Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
+import hashlib
 import json
 import math
 import re
+import time
 import unicodedata
 from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -48,6 +50,7 @@ DE_VALORACION = {"me_gusta": "me_gusta", "normal": "a_veces", "no": "no"}
 MOMENTOS = ("desayuno", "media_manana", "comida", "merienda", "cena", "picoteo")
 TRANSPORTE_OFF = None   # los tests ponen aquí un httpx.MockTransport
 OFF = "https://world.openfoodfacts.org/api/v2/product/{codigo}.json"
+OFF_BUSCAR = "https://es.openfoodfacts.org/cgi/search.pl"
 OFF_CAMPOS = "product_name,brands,nutriments,serving_size,serving_quantity,image_front_url,categories_tags,quantity"
 FOTOS_OFF = re.compile(r"^https://images\.openfoodfacts\.org/[\w./-]+\.(jpg|jpeg|png|webp)$")
 CATEGORIAS = ("proteina", "lacteos", "cereales", "fruta_verdura", "snacks", "bebidas", "salsas", "otros")
@@ -345,6 +348,40 @@ def _off(codigo: str) -> dict | None:
     return datos.get("product") or None
 
 
+RELLENO = {"para", "o", "y", "de", "del", "con", "sin", "la", "el", "los", "las", "en", "a", "al", "e", "x"}
+
+
+def _off_buscar(texto: str) -> list[dict]:
+    """Productos de Open Food Facts con foto que encajan con un texto (nombre y marca; solo sale eso)."""
+    with httpx.Client(timeout=20, transport=TRANSPORTE_OFF, headers={"User-Agent": "salud-casero/1.0"}) as cli:
+        for intento in range(3):   # su búsqueda da 503 a ratos: se reintenta un par de veces
+            resp = cli.get(OFF_BUSCAR, params={"search_terms": texto, "json": 1, "page_size": 12,
+                                               "fields": "code,product_name,brands,image_front_url"})
+            if resp.status_code != 503:
+                break
+            time.sleep(1.5 * (intento + 1) * (TRANSPORTE_OFF is None))
+    if resp.status_code >= 500:
+        resp.raise_for_status()
+    if resp.status_code != 200:
+        return []
+    return [{"codigo": x.get("code"), "nombre": x.get("product_name") or "", "marca": x.get("brands") or "",
+             "url": x["image_front_url"]}
+            for x in resp.json().get("products", []) if FOTOS_OFF.match(x.get("image_front_url") or "")]
+
+
+def _guardar_foto(c, fotos: Path, id: int, datos: bytes, ext: str) -> None:
+    """Guarda la foto de un producto con un nombre nuevo (para que el móvil no enseñe la vieja de caché)."""
+    destino = fotos / "productos"
+    destino.mkdir(parents=True, exist_ok=True)
+    viejo = c.execute("SELECT foto FROM productos WHERE id = ?", (id,)).fetchone()
+    nombre = f"{id}-{hashlib.sha1(datos).hexdigest()[:8]}.{ext}"
+    (destino / nombre).write_bytes(datos)
+    if viejo and viejo["foto"] and viejo["foto"] != nombre:
+        (destino / viejo["foto"]).unlink(missing_ok=True)
+    c.execute("UPDATE productos SET foto = ? WHERE id = ?", (nombre, id))
+    c.commit()
+
+
 def crear_router(bd, fotos: Path) -> APIRouter:
     r = APIRouter(prefix="/api")
 
@@ -362,12 +399,7 @@ def crear_router(bd, fotos: Path) -> APIRouter:
                 return
         except httpx.HTTPError:
             return
-        destino = fotos / "productos"
-        destino.mkdir(parents=True, exist_ok=True)
-        nombre = f"{id}.{url.rsplit('.', 1)[-1]}"
-        (destino / nombre).write_bytes(resp.content)
-        c.execute("UPDATE productos SET foto = ? WHERE id = ?", (nombre, id))
-        c.commit()
+        _guardar_foto(c, fotos, id, resp.content, url.rsplit(".", 1)[-1])
 
     # --- gustos ----------------------------------------------------------------------------------------------------
     @r.get("/gustos")
@@ -453,6 +485,70 @@ def crear_router(bd, fotos: Path) -> APIRouter:
         if not ruta or not ruta.is_file():
             raise HTTPException(404, "Sin foto")
         return FileResponse(ruta, headers={"Cache-Control": "public, max-age=604800"})
+
+    def _producto(c, id: int) -> dict:
+        f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
+        if not f:
+            raise HTTPException(404, "Ese producto no está en la despensa")
+        return dict(f)
+
+    @r.get("/productos/{id}/fotos-candidatas")
+    def fotos_candidatas(id: int):
+        """Fotos de Open Food Facts que pueden ser de este producto (por nombre y marca, y si no, solo nombre)."""
+        with closing(bd()) as c:
+            p = _producto(c, id)
+        # Open Food Facts exige todas las palabras: de más concreta a más general, sin palabras de relleno
+        palabras = [w for w in re.sub(r"\(.*?\)|[^\w\s]", " ", p["nombre"]).split()
+                    if clave(w) not in RELLENO and not w.isdigit()]
+        marca = (re.sub(r"\(.*?\)", "", p["marca"] or "").split() or [""])[0]
+        busquedas = [" ".join(palabras[:n] + [marca]).strip() for n in (3, 2, 1) if marca and len(palabras) >= n]
+        busquedas += [" ".join(palabras[:2])]
+        vistos, salen, respondio = set(), [], False
+        for texto in dict.fromkeys(b for b in busquedas if b):
+            try:
+                for x in _off_buscar(texto):
+                    if x["url"] not in vistos:
+                        vistos.add(x["url"])
+                        salen.append(x)
+            except httpx.HTTPError:
+                continue
+            respondio = True
+            if len(salen) >= 3:
+                break
+        if not respondio:
+            raise HTTPException(503, "Open Food Facts no responde ahora")
+        return salen[:12]
+
+    class FotoUrl(BaseModel):
+        url: str
+
+    @r.put("/productos/{id}/foto")
+    def elegir_foto(id: int, f: FotoUrl):
+        """Pone como foto una de Open Food Facts (solo de images.openfoodfacts.org)."""
+        if not FOTOS_OFF.match(f.url):
+            raise HTTPException(400, "Solo fotos de Open Food Facts")
+        with closing(bd()) as c:
+            _producto(c, id)
+            _bajar_foto(c, id, None, f.url)
+            p = _producto(c, id)
+        if not p["foto"]:
+            raise HTTPException(502, "No se ha podido bajar esa foto")
+        return p
+
+    @r.post("/productos/{id}/foto")
+    async def subir_foto(id: int, request: Request):
+        """Una foto hecha por Eloy (el cuerpo es la imagen: image/jpeg, png o webp; hasta 3 MB)."""
+        tipo = request.headers.get("content-type", "")
+        ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(tipo)
+        if not ext:
+            raise HTTPException(415, "Tiene que ser una imagen JPEG, PNG o WebP")
+        datos = await request.body()
+        if not datos or len(datos) > 3_000_000:
+            raise HTTPException(413, "La foto tiene que pesar menos de 3 MB")
+        with closing(bd()) as c:
+            _producto(c, id)
+            _guardar_foto(c, fotos, id, datos, ext)
+            return _producto(c, id)
 
     @r.post("/productos/fotos")
     def rehacer_fotos():
