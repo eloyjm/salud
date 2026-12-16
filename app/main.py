@@ -14,6 +14,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from . import calculos, cocina, entrenos, suplementos
@@ -32,7 +34,7 @@ CREATE TABLE IF NOT EXISTS perfil (id INTEGER PRIMARY KEY CHECK (id = 1), datos 
 CREATE TABLE IF NOT EXISTS comidas (
     id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
     kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT,
-    cantidad TEXT);
+    cantidad TEXT, momento TEXT, plato_id INTEGER);
 CREATE INDEX IF NOT EXISTS comidas_cuando ON comidas (cuando);
 CREATE TABLE IF NOT EXISTS pesos (fecha TEXT PRIMARY KEY, kg REAL NOT NULL, grasa_pct REAL);
 CREATE TABLE IF NOT EXISTS dias (fecha TEXT PRIMARY KEY, entreno INTEGER, pasos INTEGER, kcal_ejercicio REAL,
@@ -46,7 +48,22 @@ def _bd() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
+    if "momento" not in {f[1] for f in c.execute("PRAGMA table_info(comidas)")}:
+        _migrar_momentos(c)
     return c
+
+
+def _migrar_momentos(c):
+    """Una vez (2026-12-16): las comidas ya apuntadas toman su momento y, si su nombre es el de un plato, su plato.
+    Se borra en cuanto esté hecho en el servidor."""
+    c.execute("ALTER TABLE comidas ADD COLUMN momento TEXT")
+    c.execute("ALTER TABLE comidas ADD COLUMN plato_id INTEGER")
+    platos = {n.strip().lower(): i for i, n in c.execute("SELECT id, nombre FROM platos")}
+    for id_, cuando, descripcion in c.execute("SELECT id, cuando, descripcion FROM comidas").fetchall():
+        plato = platos.get(descripcion.strip().lower())
+        c.execute("UPDATE comidas SET momento = ?, plato_id = ? WHERE id = ?",
+                  (cocina.momento_de(c, cuando, plato), plato, id_))
+    c.commit()
 
 
 def _ahora() -> datetime:
@@ -65,6 +82,8 @@ def _fecha(texto: str) -> date:
         raise HTTPException(400, f"Fecha no válida: {texto} (AAAA-MM-DD)")
 
 
+Momento = Literal[cocina.MOMENTOS]
+
 # --- modelos -----------------------------------------------------------------------------------------------------
 class Comida(BaseModel):
     """Con macros estimados, o con un producto de la despensa (gramos o unidades de su ración) o un plato guardado
@@ -81,6 +100,7 @@ class Comida(BaseModel):
     raciones: float | None = Field(None, gt=0, le=10)
     cantidad: str | None = Field(None, max_length=60)   # «175 g de pasta», «2 huevos»; con plato o producto, sola
     cuando: datetime | None = None      # por defecto, ahora (hora de Madrid)
+    momento: Momento | None = None      # sin él, por la hora y el menú del día (cocina.momento_de)
     nota: str | None = Field(None, max_length=500)
 
 
@@ -92,6 +112,7 @@ class CambioComida(BaseModel):
     grasa: float | None = Field(None, ge=0, le=1000)
     cantidad: str | None = Field(None, max_length=60)
     cuando: datetime | None = None
+    momento: Momento | None = None
     nota: str | None = Field(None, max_length=500)
 
 
@@ -224,10 +245,12 @@ def apuntar_comida(comida: Comida):
             macros, descripcion, cantidad = {k: getattr(comida, k) for k in cocina.MACROS}, comida.descripcion, None
         else:
             raise HTTPException(400, "Hace falta descripción y macros, o un producto_id o plato_id")
-        cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota, cantidad) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (_local(comida.cuando), descripcion.strip(), macros["kcal"], macros["proteina"],
-                         macros["hidratos"], macros["grasa"], comida.nota, comida.cantidad or cantidad))
+        cuando = _local(comida.cuando)
+        momento = comida.momento or cocina.momento_de(c, cuando, comida.plato_id)
+        cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota, cantidad, "
+                        "momento, plato_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (cuando, descripcion.strip(), macros["kcal"], macros["proteina"], macros["hidratos"],
+                         macros["grasa"], comida.nota, comida.cantidad or cantidad, momento, comida.plato_id))
         c.commit()
         return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (cur.lastrowid,)).fetchone())
 
@@ -246,8 +269,11 @@ def cambiar_comida(id: int, cambio: CambioComida):
     if "cuando" in datos:
         datos["cuando"] = _local(datos["cuando"])
     with closing(_bd()) as c:
-        if not c.execute("SELECT 1 FROM comidas WHERE id = ?", (id,)).fetchone():
+        fila = c.execute("SELECT plato_id FROM comidas WHERE id = ?", (id,)).fetchone()
+        if not fila:
             raise HTTPException(404, "Esa comida no existe")
+        if "cuando" in datos and not datos.get("momento"):   # cambiada de hora: su momento, de nuevo
+            datos["momento"] = cocina.momento_de(c, datos["cuando"], fila["plato_id"])
         if datos:
             c.execute(f"UPDATE comidas SET {', '.join(f'{k} = ?' for k in datos)} WHERE id = ?",
                       (*datos.values(), id))

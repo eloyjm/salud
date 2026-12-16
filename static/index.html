@@ -472,7 +472,6 @@ function macro(nombre, valor, objetivo, color) {
   return `<div class="macro"><div class="fila entre"><span>${nombre}</span><span class="num"><b>${n(valor)}</b>${
     objetivo ? ` / ${n(objetivo)}` : ""} g</span></div><div class="barra"><i style="width:${pct}%;background:${color}"></i></div></div>`;
 }
-function momentoDe(hora) { const h = +hora.slice(0, 2); return h < 11 ? "Desayuno" : h < 13 ? "Media mañana" : h < 17 ? "Comida" : h < 20 ? "Merienda" : "Cena"; }
 const marca = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 async function pintarHoy() {
   $("despues").disabled = fecha >= hoyISO();
@@ -503,12 +502,8 @@ async function pintarHoy() {
     <span class="der">${x.hora ? esc(x.hora) : ""}</span></li>`).join("");
   $("comidas-cuenta").textContent = r.comidas.length ? `${n(r.total.kcal)} kcal` : "";
   // Como en el menú: una tarjeta por comida (desayuno, comida…), con lo que suma
-  const grupos = [];
-  for (const c of r.comidas) {
-    const m = momentoDe(c.cuando.slice(11, 16));
-    if (!grupos.length || grupos[grupos.length - 1].m !== m) grupos.push({ m, cs: [] });
-    grupos[grupos.length - 1].cs.push(c);
-  }
+  const grupos = Object.keys(MOMENTO).map((mo) => ({ m: MOMENTO[mo], cs: r.comidas.filter((c) => c.momento === mo) }))
+    .filter((g) => g.cs.length);
   window._comidas = r.comidas;
   $("comidas").innerHTML = grupos.length ? grupos.map(({ m, cs }) => `<div class="tarjeta comida-plan"><h3>${m}<span>${
       n(cs.reduce((t, c) => t + c.kcal, 0))} kcal</span></h3><ul class="lista">${cs.map((c) => `<li data-comida="${c.id}" style="cursor:pointer"><span
