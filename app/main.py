@@ -48,22 +48,7 @@ def _bd() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
-    if "momento" not in {f[1] for f in c.execute("PRAGMA table_info(comidas)")}:
-        _migrar_momentos(c)
     return c
-
-
-def _migrar_momentos(c):
-    """Una vez (2026-12-16): las comidas ya apuntadas toman su momento y, si su nombre es el de un plato, su plato.
-    Se borra en cuanto esté hecho en el servidor."""
-    c.execute("ALTER TABLE comidas ADD COLUMN momento TEXT")
-    c.execute("ALTER TABLE comidas ADD COLUMN plato_id INTEGER")
-    platos = {n.strip().lower(): i for i, n in c.execute("SELECT id, nombre FROM platos")}
-    for id_, cuando, descripcion in c.execute("SELECT id, cuando, descripcion FROM comidas").fetchall():
-        plato = platos.get(descripcion.strip().lower())
-        c.execute("UPDATE comidas SET momento = ?, plato_id = ? WHERE id = ?",
-                  (cocina.momento_de(c, cuando, plato), plato, id_))
-    c.commit()
 
 
 def _ahora() -> datetime:
