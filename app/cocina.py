@@ -230,6 +230,32 @@ class Probado(BaseModel):
     parecido_a: str | None = Field(None, max_length=100)   # el alimento que ya le gusta del que se parte
 
 
+# --- el momento de cada comida -----------------------------------------------------------------------------------
+def menu_de(c, dia: date) -> tuple[dict | None, list[dict]]:
+    """El menú de la semana de un día (el primero, si hay varios) y lo planeado para ese día."""
+    lunes = dia - timedelta(days=dia.weekday())
+    f = c.execute("SELECT * FROM menus WHERE semana = ? ORDER BY id LIMIT 1", (lunes.isoformat(),)).fetchone()
+    m = _fila(f) if f else None
+    return m, (m["dias"][dia.weekday()] if m and dia.weekday() < len(m["dias"]) else [])
+
+
+def momento_de(c, cuando: str, plato_id: int | None = None) -> str:
+    """El momento de una comida que se apunta sin decirlo. Por la hora (antes de las 11, desayuno; de 13, media
+    mañana; de 17, comida; de 20, merienda; luego, cena), pero si ese día hay menú, uno de sus momentos: el del plato
+    si está en él y, si no, el más cercano a esa hora (a igual distancia, el de antes: el desayuno de las 11:15 sigue
+    siendo el desayuno si el menú no tiene media mañana)."""
+    h = int(cuando[11:13])
+    base = MOMENTOS.index("desayuno" if h < 11 else "media_manana" if h < 13 else "comida" if h < 17 else
+                          "merienda" if h < 20 else "cena")
+    _, tomas = menu_de(c, date.fromisoformat(cuando[:10]))
+    tomas = [t for t in tomas if t.get("momento") in MOMENTOS]
+    del_plato = [t["momento"] for t in tomas if plato_id is not None and t.get("plato_id") == plato_id]
+    posibles = del_plato or [t["momento"] for t in tomas if t["momento"] != "picoteo"]
+    if not posibles:
+        return MOMENTOS[base]
+    return min(posibles, key=lambda m: (abs(MOMENTOS.index(m) - base), MOMENTOS.index(m)))
+
+
 # --- comidas desde la despensa o los platos ----------------------------------------------------------------------
 def macros_de(c, producto_id: int | None, gramos: float | None, unidades: float | None,
               plato_id: int | None, raciones: float | None) -> tuple[dict, str, str | None]:
@@ -651,41 +677,46 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     @r.get("/menu/hoy")
     def menu_del_dia(fecha: str | None = None):
-        """Lo planeado para un día (hoy si no se dice), en una sola llamada para el widget del iPhone: cada comida
-        con sus platos, la cantidad, las kcal y la proteína de cada uno, y si ya está apuntado (comida_id, para
-        poder quitarlo). Un plato cuenta como apuntado si ese día hay una comida con su nombre; si sale dos veces
-        (el yogur de la comida y el de la cena), hacen falta dos."""
+        """Lo planeado para un día (hoy si no se dice) frente a lo apuntado, en una sola llamada para el widget del
+        iPhone. Va por momentos (desayuno, comida…): cada plato del plan con su cantidad, kcal y proteína, y comida_id si
+        se apuntó ese plato en ese momento (para poder quitarlo); en «otras», lo apuntado en ese momento que no es del
+        plan (lo que comió en su lugar, p. ej. lo que Jarvis apunta de una foto), y en «comido», lo que suma todo."""
         try:
             dia = date.fromisoformat(fecha) if fecha else ahora().date()
         except ValueError:
             raise HTTPException(400, "fecha: AAAA-MM-DD") from None
-        lunes = dia - timedelta(days=dia.weekday())
         with closing(bd()) as c:
-            f = c.execute("SELECT * FROM menus WHERE semana = ? ORDER BY id LIMIT 1", (lunes.isoformat(),)).fetchone()
-            libres: dict[str, list[int]] = {}
-            for x in c.execute("SELECT id, descripcion FROM comidas WHERE cuando >= ? AND cuando < ? ORDER BY cuando",
-                               (dia.isoformat(), (dia + timedelta(days=1)).isoformat())):
-                libres.setdefault(x["descripcion"].strip().lower(), []).append(x["id"])
+            m, tomas = menu_de(c, dia)
+            apuntadas = [dict(x) for x in c.execute(
+                "SELECT id, descripcion, cantidad, kcal, proteina, momento, plato_id FROM comidas "
+                "WHERE cuando >= ? AND cuando < ? ORDER BY cuando", (dia.isoformat(), (dia + timedelta(days=1)).isoformat()))]
             platos = {p["id"]: dict(p) for p in c.execute("SELECT * FROM platos")}
-        m = _fila(f) if f else None
-        tomas = m["dias"][dia.weekday()] if m and dia.weekday() < len(m["dias"]) else []
         comidas = []
         for momento in MOMENTOS:
+            libres = [x for x in apuntadas if x["momento"] == momento]
             suyas = []
             for t in (t for t in tomas if t.get("momento") == momento):
                 p, raciones = platos.get(t.get("plato_id")), t.get("raciones") or 1
-                nombre = p["nombre"] if p else t.get("descripcion") or ""
-                ids = libres.get(nombre.strip().lower())
-                suyas.append({"plato_id": p["id"] if p else None, "nombre": nombre, "raciones": raciones,
+                hecha = next((x for x in libres if p and x["plato_id"] == p["id"]), None)
+                if hecha:
+                    libres.remove(hecha)
+                suyas.append({"plato_id": p["id"] if p else None, "nombre": p["nombre"] if p else t.get("descripcion") or "",
+                              "raciones": raciones,
                               "cantidad": cantidad_plato(json.loads(p["porciones"] or "[]"), raciones) if p else None,
                               "kcal": round(p["kcal"] * raciones) if p else None,
                               "proteina": round(p["proteina"] * raciones) if p else None,
-                              "comida_id": ids.pop(0) if ids else None})
-            if suyas:
-                comidas.append({"momento": momento, "kcal": sum(x["kcal"] or 0 for x in suyas), "platos": suyas})
+                              "comida_id": hecha["id"] if hecha else None})
+            otras = [{"comida_id": x["id"], "nombre": x["descripcion"], "cantidad": x["cantidad"], "kcal": round(x["kcal"]),
+                      "proteina": round(x["proteina"])} for x in libres]
+            if suyas or otras:
+                comido = [x for x in apuntadas if x["momento"] == momento]
+                comidas.append({"momento": momento, "kcal": sum(x["kcal"] or 0 for x in suyas),
+                                "comido": round(sum(x["kcal"] for x in comido)), "platos": suyas, "otras": otras})
         return {"fecha": dia.isoformat(), "menu": m["nombre"] if m else None, "comidas": comidas,
                 "kcal": sum(x["kcal"] for x in comidas),
-                "proteina": sum(p["proteina"] or 0 for x in comidas for p in x["platos"])}
+                "proteina": sum(p["proteina"] or 0 for x in comidas for p in x["platos"]),
+                "comido": {"kcal": round(sum(x["kcal"] for x in apuntadas)),
+                           "proteina": round(sum(x["proteina"] for x in apuntadas))}}
 
     @r.get("/menus")
     def ver_menus(semana: str | None = None):

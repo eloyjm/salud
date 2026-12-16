@@ -17,6 +17,15 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 - **Macros**: proteína 2 g/kg y grasa 0,8 g/kg (cambiables en el perfil); los hidratos, lo que queda.
 - **Peso**: media de los pesajes de los últimos 7 días.
 
+## Comidas y menú del día
+
+Cada comida apuntada lleva su **momento** (desayuno, media mañana, comida, merienda, cena, picoteo) y, si sale de un
+plato guardado, su `plato_id`. Quien apunta puede decir el momento; si no, la app lo saca de la hora y del menú del día
+(`cocina.momento_de`): el del plato si está en el menú y, si no, el momento del menú más cercano a esa hora.
+`GET /api/menu/hoy` (el widget del iPhone) cruza el plan con lo apuntado por momentos: un plato del plan está hecho si
+se apuntó ese plato en ese momento, y lo demás que se apuntó en ese momento sale en `otras` (lo que se comió en su
+lugar, como lo que Jarvis apunta de una foto). Nunca se empareja por el nombre.
+
 ## Las existencias (`app/existencias.py`)
 
 Se descuentan solas con el menú de la semana (o la plantilla más reciente si esa semana no tiene), cada toma a su hora, más

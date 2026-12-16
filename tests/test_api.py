@@ -540,6 +540,61 @@ def test_menu_del_dia_para_el_widget(cliente):
                                             "kcal": None, "proteina": None, "comida_id": None}
     assert r["comidas"][2]["platos"][0]["comida_id"] is None          # el segundo yogur, aún no
     assert r["kcal"] == 2 * pasta["kcal"] + 200
-    assert cliente.get("/api/menu/hoy?fecha=2027-01-04").json() == {"fecha": "2027-01-04", "menu": None,
-                                                                   "comidas": [], "kcal": 0, "proteina": 0}
+    assert r["comidas"][0]["comido"] == 100 and r["comido"] == {"kcal": 100, "proteina": 10}
+    assert cliente.get("/api/menu/hoy?fecha=2027-01-04").json() == {
+        "fecha": "2027-01-04", "menu": None, "comidas": [], "kcal": 0, "proteina": 0,
+        "comido": {"kcal": 0, "proteina": 0}}
+
+
+def test_lo_que_se_come_en_lugar_del_plan_cuenta_en_su_momento(cliente):
+    """La foto de la comida que manda a Jarvis no se llama como el plato del menú, pero es la comida de ese día:
+    el momento queda cubierto y se ve lo que comió de verdad."""
+    pasta = _plato(cliente)
+    desayuno = _plato(cliente, "Tostadas")
+    dias = [[]] * 7
+    dias[2] = [{"momento": "desayuno", "plato_id": desayuno["id"]}, {"momento": "comida", "plato_id": pasta["id"]},
+               {"momento": "cena", "plato_id": pasta["id"]}]
+    cliente.post("/api/menus", json={"nombre": "S", "semana": "2026-12-14", "dias": dias})
+    macros = {"proteina": 10, "hidratos": 10, "grasa": 10}
+    # el desayuno a las 11:16: el menú no tiene media mañana, así que es el desayuno
+    d = cliente.post("/api/comidas", json={"plato_id": desayuno["id"], "cuando": "2026-12-16T11:16:00"}).json()
+    assert d["momento"] == "desayuno" and d["plato_id"] == desayuno["id"]
+    fotos = [cliente.post("/api/comidas", json={"descripcion": n, "kcal": k, **macros,
+                                               "cuando": "2026-12-16T14:08:00"}).json()
+             for n, k in (("Solomillo a la plancha", 400), ("Patatas fritas", 550))]
+    assert {x["momento"] for x in fotos} == {"comida"}
+    # la pasta de la cena, apuntada a mediodía pero diciendo el momento
+    cena = cliente.post("/api/comidas", json={"plato_id": pasta["id"], "momento": "cena",
+                                              "cuando": "2026-12-16T13:00:00"}).json()
+    r = cliente.get("/api/menu/hoy?fecha=2026-12-16").json()
+    por = {x["momento"]: x for x in r["comidas"]}
+    assert por["desayuno"]["platos"][0]["comida_id"] == d["id"] and por["desayuno"]["otras"] == []
+    comida = por["comida"]
+    assert comida["platos"][0]["comida_id"] is None
+    assert [(x["nombre"], x["kcal"], x["comida_id"]) for x in comida["otras"]] == [
+        ("Solomillo a la plancha", 400, fotos[0]["id"]), ("Patatas fritas", 550, fotos[1]["id"])]
+    assert comida["comido"] == 950 and comida["kcal"] == 700
+    assert por["cena"]["platos"][0]["comida_id"] == cena["id"]
+    assert r["comido"]["kcal"] == 700 + 950 + 700
+    # cambiada de hora sin decir el momento, se vuelve a calcular; si se dice, manda
+    assert cliente.patch(f"/api/comidas/{cena['id']}", json={"cuando": "2026-12-16T21:30:00"}).json()["momento"] == "cena"
+    assert cliente.patch(f"/api/comidas/{fotos[1]['id']}", json={"momento": "cena"}).json()["momento"] == "cena"
+    # sin menú, solo la hora
+    assert cliente.post("/api/comidas", json={"descripcion": "Fruta", "kcal": 80, **macros,
+                                              "cuando": "2027-01-05T18:00:00"}).json()["momento"] == "merienda"
+
+
+def test_las_comidas_de_antes_toman_su_momento(tmp_path, cliente):
+    import sqlite3
+    with sqlite3.connect(tmp_path / "salud.db") as c:
+        c.executescript("""CREATE TABLE comidas (id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
+            kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT,
+            cantidad TEXT);
+            CREATE TABLE platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
+            proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]');
+            INSERT INTO platos (id, nombre, kcal, proteina, hidratos, grasa) VALUES (7, 'Tostadas', 300, 10, 40, 8);
+            INSERT INTO comidas VALUES (1, '2026-12-15T09:00+01:00', 'tostadas', 300, 10, 40, 8, NULL, NULL);
+            INSERT INTO comidas VALUES (2, '2026-12-15T21:00+01:00', 'Pizza', 900, 40, 90, 30, NULL, NULL);""")
+    comidas = cliente.get("/api/comidas?desde=2026-12-15&hasta=2026-12-15").json()
+    assert [(x["momento"], x["plato_id"]) for x in comidas] == [("desayuno", 7), ("cena", None)]
     assert cliente.get("/api/menu/hoy?fecha=ayer").status_code == 400
