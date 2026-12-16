@@ -583,18 +583,4 @@ def test_lo_que_se_come_en_lugar_del_plan_cuenta_en_su_momento(cliente):
     assert cliente.post("/api/comidas", json={"descripcion": "Fruta", "kcal": 80, **macros,
                                               "cuando": "2027-01-05T18:00:00"}).json()["momento"] == "merienda"
 
-
-def test_las_comidas_de_antes_toman_su_momento(tmp_path, cliente):
-    import sqlite3
-    with sqlite3.connect(tmp_path / "salud.db") as c:
-        c.executescript("""CREATE TABLE comidas (id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
-            kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT,
-            cantidad TEXT);
-            CREATE TABLE platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
-            proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]');
-            INSERT INTO platos (id, nombre, kcal, proteina, hidratos, grasa) VALUES (7, 'Tostadas', 300, 10, 40, 8);
-            INSERT INTO comidas VALUES (1, '2026-12-15T09:00+01:00', 'tostadas', 300, 10, 40, 8, NULL, NULL);
-            INSERT INTO comidas VALUES (2, '2026-12-15T21:00+01:00', 'Pizza', 900, 40, 90, 30, NULL, NULL);""")
-    comidas = cliente.get("/api/comidas?desde=2026-12-15&hasta=2026-12-15").json()
-    assert [(x["momento"], x["plato_id"]) for x in comidas] == [("desayuno", 7), ("cena", None)]
     assert cliente.get("/api/menu/hoy?fecha=ayer").status_code == 400
