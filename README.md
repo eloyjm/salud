@@ -32,7 +32,7 @@ Se descuentan solas con el menú de la semana (o la plantilla más reciente si e
 el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y sin `comprar: false`: lo que se come fuera no gasta.
 Hasta que no se indica cuánto queda de un producto o se compra, está «sin datos». A cero está «agotado», lo gaste el menú o no.
 Con existencias y sin consumo está «ok», sin días: `consumo_extra_semanal` permite calcularlos.
-Cuando quedan 2 días o menos (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
+Cuando quedan 3 días o menos (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
 
 ## Cómo está hecho
 

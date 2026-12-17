@@ -23,7 +23,7 @@ from .cantidades import (DICE_ENVASE, contable, clave, es_liquido, gramos_compra
 
 HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
 DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
-AVISO_DIAS = 2   # con esto o menos queda «poco» y pasa a la compra
+AVISO_DIAS = 3   # con esto o menos queda «poco» y pasa a la compra
 PRIMERA = "primera compra"   # existencias_motivo de lo que empezó sin datos, con una compra
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
