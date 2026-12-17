@@ -9,12 +9,16 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 
 ## Las cuentas (`app/calculos.py`)
 
-- **Gasto**: al principio, Mifflin-St Jeor × actividad del día a día (sin el gimnasio). Con 14 días de comidas
+- **Gasto** (media de la semana): al principio, Mifflin-St Jeor × actividad del día a día (sin el gimnasio: sedentario
+  1,4, ligero 1,5, moderado 1,6, muy activo 1,8) + 5 kcal/kg por cada día de entreno del perfil. Con 14 días de comidas
   apuntados en las últimas 3 semanas y pesajes al principio y al final, el **gasto real**: media de lo comido −
   variación de peso × 7700 / días. Corrige a la fórmula y al reloj.
-- **Objetivo del día**: gasto + ritmo (kg/semana × 7700 / 7; por defecto −0,5 % del peso para definir, +0,25 % para
-  volumen). Los días de entreno, +10 % (más hidratos) y los de descanso lo que toque de menos, con la misma media.
-- **Macros**: proteína 2 g/kg y grasa 0,8 g/kg (cambiables en el perfil); los hidratos, lo que queda.
+- **Gasto del día**: los de entreno gastan 5 kcal/kg más que los de descanso, con la misma media semanal. En
+  `/api/resumen`, `gasto.kcal` es el del día y `gasto.media` el de la semana; en `/api/tendencia`, `gasto.kcal` es la media.
+- **Objetivo del día**: gasto del día + ritmo (kg/semana × 7700 / 7; por defecto −0,5 % del peso para definir, +0,25 % para
+  volumen). Con ritmo positivo nunca queda por debajo del gasto, tampoco en descanso.
+- **Macros**: proteína 2 g/kg y grasa 0,8 g/kg (cambiables en el perfil; en descanso, la grasa × 1,5); los hidratos,
+  lo que queda.
 - **Peso**: media de los pesajes de los últimos 7 días.
 
 ## Comidas y menú del día

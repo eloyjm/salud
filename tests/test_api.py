@@ -71,27 +71,61 @@ def test_tendencia(cliente):
 
 
 # --- cálculos ----------------------------------------------------------------------------------------------------
-def test_gasto_formula_mifflin():
-    # 10·80 + 6,25·180 − 5·33 + 5 = 1765; × 1,55 = 2735,75
-    assert round(calculos.gasto_formula(PERFIL, 80, date(2026, 12, 14)), 2) == 2735.75
+def test_gasto_formula_mifflin_mas_los_entrenos():
+    # 10·80 + 6,25·180 − 5·33 + 5 = 1765; × 1,6 = 2824, y 3 entrenos por semana de 5·80 kcal
+    assert round(calculos.gasto_formula(PERFIL, 80, date(2026, 12, 14)), 1) == round(2824 + 400 * 3 / 7, 1)
+    assert calculos.gasto_formula({**PERFIL, "dias_entreno": []}, 80, date(2026, 12, 14)) == 2824
 
 
 def test_gasto_adaptativo_corrige_la_formula():
     hoy = date(2026, 12, 22)
     dias = [hoy - timedelta(days=d) for d in range(1, 22)]
     kcal = {d.isoformat(): 2500 for d in dias}
-    # pierde 0,6 kg en ~3 semanas comiendo 2500 → gasta ~2500 + 0,6·7700/20 ≈ 2731
-    pesos = [(d.isoformat(), 80 - 0.6 * (20 - (hoy - d).days + 1) / 20) for d in sorted(dias)]
-    g = calculos.gasto_adaptativo(kcal, pesos, hoy)
-    assert 2600 < g < 2800
+    # pierde 0,03 kg al día comiendo 2500 → gasta 2500 + 0,03·7700 = 2731
+    pesos = [(d.isoformat(), 80 + 0.03 * (hoy - d).days) for d in sorted(dias)]
+    assert round(calculos.gasto_adaptativo(kcal, pesos, hoy)) == 2731
+    # con solo dos pesajes, lo mismo
+    assert round(calculos.gasto_adaptativo(kcal, [pesos[3], pesos[-2]], hoy)) == 2731
     assert calculos.gasto_adaptativo(dict(list(kcal.items())[:5]), pesos, hoy) is None   # pocos días apuntados
 
 
-def test_reparto_semanal_mantiene_la_media():
-    p = {**PERFIL, "ritmo_kg_semana": 0}
-    entreno = calculos.objetivos(p, 80, 2500, True)["kcal"]
-    descanso = calculos.objetivos(p, 80, 2500, False)["kcal"]
-    assert abs((3 * entreno + 4 * descanso) / 7 - 2500) < 2
+def test_gasto_del_dia_mantiene_la_media():
+    entreno, descanso = (calculos.gasto_del_dia(PERFIL, 80, 2500, e) for e in (True, False))
+    assert entreno - descanso == 400
+    assert abs((3 * entreno + 4 * descanso) / 7 - 2500) < 0.01
+
+
+def test_volumen_siempre_por_encima_del_gasto(cliente):
+    """Con muchos días de entreno, los de descanso se quedaban por debajo del gasto."""
+    cliente.patch("/api/perfil", json={**PERFIL, "actividad": "sedentario", "objetivo": "volumen",
+                                       "ritmo_kg_semana": 0.15, "dias_entreno": [0, 1, 2, 3, 4]})
+    cliente.put("/api/pesos/2026-12-14", json={"kg": 80})
+    lunes, domingo = (cliente.get(f"/api/resumen?fecha=2026-12-{d}").json() for d in (14, 20))
+    assert (lunes["entreno"], domingo["entreno"]) == (True, False)
+    for r in (lunes, domingo):
+        assert abs(r["objetivo"]["kcal"] - r["gasto"]["kcal"] - 0.15 * 7700 / 7) <= 1
+    assert domingo["gasto"]["kcal"] == round(1765 * 1.4)   # descanso: el día a día, sin nada del gimnasio
+    assert cliente.get("/api/tendencia?dias=7&hasta=2026-12-20").json()["gasto"]["kcal"] == lunes["gasto"]["media"]
+
+
+def test_descanso_mas_grasa_y_menos_hidratos():
+    entreno, descanso = (calculos.objetivos(PERFIL, 80, g, e) for g, e in ((2800, True), (2400, False)))
+    assert (entreno["grasa"], descanso["grasa"]) == (64, 96) and entreno["proteina"] == descanso["proteina"]
+    assert descanso["hidratos"] < entreno["hidratos"]
+    for o in (entreno, descanso):
+        assert abs(o["proteina"] * 4 + o["hidratos"] * 4 + o["grasa"] * 9 - o["kcal"]) < 10
+
+
+def test_dia_futuro_con_el_gasto_real_de_hoy(cliente):
+    cliente.patch("/api/perfil", json=PERFIL)
+    hoy = date.today()
+    for n in range(1, 22):
+        f = hoy - timedelta(days=n)
+        cliente.put(f"/api/pesos/{f}", json={"kg": 80})
+        cliente.post("/api/comidas", json={"descripcion": "a", "kcal": 2500, "proteina": 150, "hidratos": 300,
+                                           "grasa": 70, "cuando": f"{f}T13:00:00"})
+    g = cliente.get(f"/api/resumen?fecha={hoy + timedelta(days=13)}").json()["gasto"]
+    assert (g["fuente"], g["media"]) == ("adaptativo", 2500)
 
 
 def test_definir_baja_calorias():

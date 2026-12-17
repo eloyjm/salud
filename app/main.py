@@ -148,11 +148,13 @@ def _es_entreno(perfil: dict, dia: dict | None, fecha: date) -> bool:
 
 def _calculo(perfil, pesos, kcal_dia, fecha: date, dia: dict | None) -> dict:
     peso = calculos.peso_tendencia(pesos, fecha)
-    adaptativo = calculos.gasto_adaptativo(kcal_dia, pesos, fecha)
-    gasto = adaptativo or calculos.gasto_formula(perfil, peso, fecha)
+    # Un día futuro (el menú) va con el gasto de hoy: su ventana tendría días aún sin apuntar
+    adaptativo = calculos.gasto_adaptativo(kcal_dia, pesos, min(fecha, _hoy()))
+    media = adaptativo or calculos.gasto_formula(perfil, peso, fecha)
     entreno = _es_entreno(perfil, dia, fecha)
+    gasto = calculos.gasto_del_dia(perfil, peso, media, entreno) if media and peso else None
     return {"peso_tendencia": peso, "entreno": entreno,
-            "gasto": {"kcal": round(gasto) if gasto else None,
+            "gasto": {"kcal": round(gasto) if gasto else None, "media": round(media) if media else None,
                       "fuente": "adaptativo" if adaptativo else ("formula" if gasto else None)},
             "objetivo": calculos.objetivos(perfil, peso, gasto, entreno)}
 
@@ -367,10 +369,11 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
     medias = ({k: round(sum(d[k] for d in apuntados) / len(apuntados)) for k in ("kcal", "proteina", "hidratos",
                                                                               "grasa")} if apuntados else None)
     con_peso = [d["peso_tendencia"] for d in serie if d["peso_tendencia"]]
+    gasto = _calculo(perfil, pesos, kcal_dia, fin, None)["gasto"]
     return {"desde": ini.isoformat(), "hasta": fin.isoformat(), "dias_apuntados": len(apuntados),
             "medias_dias_apuntados": medias,
             "variacion_peso": round(con_peso[-1] - con_peso[0], 2) if len(con_peso) > 1 else None,
-            "gasto": _calculo(perfil, pesos, kcal_dia, fin, None)["gasto"], "serie": serie}
+            "gasto": {"kcal": gasto["media"], "fuente": gasto["fuente"]}, "serie": serie}
 
 
 # Al final: no tiene que tapar /salud ni ninguna otra ruta de un solo tramo
