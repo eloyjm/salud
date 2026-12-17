@@ -1092,7 +1092,7 @@ async function pintarProgreso() {
   const m = t30.medias_dias_apuntados;
   $("periodo").innerHTML = [`Días apuntados <b>${t30.dias_apuntados}</b>`, m && `Media <b>${n(m.kcal)} kcal</b>`,
     m && `Proteína <b>${n(m.proteina)} g</b>`, t30.variacion_peso != null && `Peso <b>${t30.variacion_peso > 0 ? "+" : ""}${d1(t30.variacion_peso)} kg</b>`,
-    t30.gasto.kcal && `Gasto <b>${n(t30.gasto.kcal)} kcal</b> ${t30.gasto.fuente === "adaptativo" ? "(real)" : "(estimado)"}`]
+    t30.gasto.kcal && `Gasto medio <b>${n(t30.gasto.kcal)} kcal</b> ${t30.gasto.fuente === "adaptativo" ? "(real)" : "(estimado)"}`]
     .filter(Boolean).map((x) => `<span class="pildora">${x}</span>`).join("");
 }
 
