@@ -128,7 +128,7 @@ def test_extra_ajuste_y_aviso(cliente, reloj):
     assert quedan(cliente, m, 10)["dias_restantes"] == 5
     reloj(LUNES + timedelta(days=1))
     p = ver(cliente, m)
-    assert (p["existencias"], p["dias_restantes"], p["estado"]) == (8, 4, "poco")   # no llega a la semana
+    assert (p["existencias"], p["dias_restantes"], p["estado"]) == (8, 4, "ok")
     p = cliente.patch(ruta, json={"ajuste": 2}).json()
     assert (p["existencias"], p["consumo_diario"], p["dias_restantes"], p["estado"]) == (8, 4, 2, "poco")
     assert cliente.patch(ruta, json={"unidad": "g"}).json()["existencias"] == 640   # solo cambia cómo se enseña
@@ -153,20 +153,20 @@ def test_recuento_y_delta(cliente, base):
     p = cliente.put(f"/api/productos/{base['yogur']}", json={"nombre": "Yogur", **MACROS, "racion_g": 125,
                                                              "racion": "1 yogur"}).json()
     assert p["existencias"] == 8
-    assert next(x for x in cliente.get("/api/productos").json() if x["id"] == p["id"])["estado"] == "poco"   # 8 no llegan a la semana
+    assert next(x for x in cliente.get("/api/productos").json() if x["id"] == p["id"])["estado"] == "ok"
 
 
 def test_alertas_y_cesta(cliente, base):
-    quedan(cliente, base["jamon"], 450)
+    quedan(cliente, base["jamon"], 400)
     quedan(cliente, base["pasta"], 0)
     quedan(cliente, base["yogur"], 100)
     alertas = cliente.get("/api/despensa/alertas").json()
     assert [(p["id"], p["estado"]) for p in alertas] == [(base["pasta"], "agotado"), (base["jamon"], "poco")]
-    # Lo que queda poco o se ha acabado ya está en la compra, solo: 1574 g de jamón en la semana menos los 450 que
-    # quedan = 1124 g → 5 paquetes
+    # Lo que queda poco o se ha acabado ya está en la compra, solo: 1574 g de jamón en la semana menos los 400 que
+    # quedan = 1174 g → 6 paquetes
     compra = {a["producto_id"]: a for a in cliente.get("/api/compra").json()}
     a = compra[base["jamon"]]
-    assert a["cantidad"] == "5 × paquete de 225 g · necesitas 75 lonchas"
+    assert a["cantidad"] == "6 × paquete de 225 g · necesitas 79 lonchas"
     assert (a["articulo"], a["supermercado"], a["origen"]) == ("Jamón cocido extra", "Dia", "despensa")
     assert set(compra) == {base["jamon"], base["pasta"]} and all(p["en_cesta"] and p["cesta_auto"] for p in alertas)
     otra = cliente.post(f"/api/productos/{base['jamon']}/cesta").json()       # a mano: ya estaba
@@ -176,7 +176,7 @@ def test_alertas_y_cesta(cliente, base):
 
 
 def test_la_cesta_automatica_va_una_vez_por_aviso(cliente, base):
-    quedan(cliente, base["jamon"], 450)
+    quedan(cliente, base["jamon"], 400)
     [a] = cliente.get("/api/compra").json()
     cliente.delete(f"/api/compra/{a['id']}")                                  # lo quita: no vuelve en este aviso
     assert cliente.get("/api/compra").json() == [] and not ver(cliente, base["jamon"])["en_cesta"]
@@ -214,7 +214,7 @@ def test_comprar_sin_datos_inicia_las_existencias(cliente, base):
     ruta = comprar(cliente, "Pasta radiatori", "2 paquetes")
     a = cliente.patch(ruta, json={"hecho": True}).json()
     assert (a["despensa"], a["sumado"]) == ("iniciado", 1000)
-    assert (ver(cliente, base["pasta"])["existencias"], ver(cliente, base["pasta"])["estado"]) == (1000, "poco")   # no llega a la semana
+    assert (ver(cliente, base["pasta"])["existencias"], ver(cliente, base["pasta"])["estado"]) == (1000, "ok")
     assert cliente.patch(ruta, json={"hecho": True}).json()["despensa"] == "sin_cambios"
     assert cliente.patch(ruta, json={"supermercado": "Dia"}).json()["despensa"] is None
     # Desmarcarlo lo deja como estaba: sin datos, no agotado
@@ -228,7 +228,7 @@ def test_comprar_lo_agotado_suma(cliente, base):
     [pendiente] = cliente.get("/api/compra").json()                           # ya estaba en la compra, solo
     ruta = f"/api/compra/{pendiente['id']}"
     a = cliente.patch(ruta, json={"hecho": True, "cantidad_comprada": 1000}).json()
-    assert (a["despensa"], a["sumado"], ver(cliente, base["pasta"])["estado"]) == ("sumado", 1000, "poco")
+    assert (a["despensa"], a["sumado"], ver(cliente, base["pasta"])["estado"]) == ("sumado", 1000, "ok")
     cliente.patch(ruta, json={"hecho": False})                                # había un recuento: vuelve a agotado
     assert (ver(cliente, base["pasta"])["existencias"], ver(cliente, base["pasta"])["estado"]) == (0, "agotado")
 
@@ -265,7 +265,7 @@ def test_estado_sin_consumo(cliente, reloj):
     quedan(cliente, huevos, 70)
     cliente.patch(f"/api/productos/{huevos}", json={"consumo_extra_semanal": 7})
     assert [x["id"] for x in cliente.get("/api/despensa/existencias").json()] == [picos, huevos, mantequilla]
-    assert cliente.patch(f"/api/productos/{mantequilla}", json={"consumo_extra_semanal": 7}).json()["estado"] == "poco"
+    assert cliente.patch(f"/api/productos/{mantequilla}", json={"consumo_extra_semanal": 14}).json()["estado"] == "poco"
 
 
 def test_gramos_comprados():
@@ -309,11 +309,12 @@ def test_existencias_en_envases(cliente, reloj):
     assert cliente.patch(f"/api/productos/{sin}", json={"unidad": "envase"}).status_code == 400
 
 
-def test_la_referencia_es_la_semana(cliente, reloj):
-    """Lo que no llega a 7 días queda «poco» y va a la compra con lo que falta para 10 (la semana y margen)."""
+
+def test_pasa_a_la_compra_con_2_dias(cliente, reloj):
+    """Con 2 días o menos queda «poco» y va a la compra con lo que falta para la semana."""
     m = producto(cliente, "Mandarina", racion_g=80, racion="1 mandarina")
     cliente.patch(f"/api/productos/{m}", json={"consumo_extra_semanal": 14})   # 2 al día
-    assert quedan(cliente, m, 14)["estado"] == "ok"                              # justo una semana
-    assert quedan(cliente, m, 13)["estado"] == "poco"
+    assert quedan(cliente, m, 5)["estado"] == "ok"                               # 2,5 días
+    assert quedan(cliente, m, 4)["estado"] == "poco"
     [a] = cliente.get("/api/compra").json()
-    assert a["producto_id"] == m and a["cantidad"].startswith("7 ")              # 20 para 10 días − 13
+    assert a["producto_id"] == m and a["cantidad"].startswith("10 ")             # 14 para 7 días − 4

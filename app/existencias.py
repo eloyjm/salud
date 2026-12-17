@@ -8,8 +8,8 @@
   es perezoso: al leerlas o cambiarlas se descuenta lo transcurrido desde `ultima_actualizacion`.
 - Del menú solo cuentan los ingredientes con `producto_id` y sin `comprar: false` (lo de fuera de casa no gasta).
 - Estado: sin existencias (nadie las ha contado ni se ha comprado) es «sin_datos»; a cero, «agotado», lo gaste el menú
-  o no; con existencias, «poco» si no llega a una semana (`DIAS`: la compra se hace a una semana vista, sin día fijo) y
-  si no, «ok». Sin consumo no hay días (`dias_restantes` null): «ok».
+  o no; con existencias, «poco» si quedan `AVISO_DIAS` o menos (pasa a la compra) y si no, «ok». Sin consumo no hay
+  días (`dias_restantes` null): «ok». La app enseña lo que dura sobre una semana: se compra a una semana vista.
 - Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso: `cesta_auto` guarda cuándo, y se borra
   cuando vuelve a haber (si se quita de la lista, no se vuelve a añadir hasta el próximo aviso).
 """
@@ -22,8 +22,8 @@ from .cantidades import (DICE_ENVASE, contable, clave, es_liquido, gramos_compra
                          gramos_unidad, para_comprar)
 
 HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
-DIAS = 7   # la previsión (consumo medio) y la referencia: lo que no llega a una semana queda «poco»
-CESTA_DIAS = 10   # lo que cubre la cesta: la semana y unos días de margen, para que no vuelva a avisar nada más comprarlo
+DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
+AVISO_DIAS = 2   # con esto o menos queda «poco» y pasa a la compra
 PRIMERA = "primera compra"   # existencias_motivo de lo que empezó sin datos, con una compra
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
@@ -124,7 +124,7 @@ def _vista(p: dict, gasto_semana: float, en_cesta: bool) -> dict:
     diario, quedan = gasto_semana / DIAS, p["existencias_g"]
     dias = quedan / diario if diario and quedan is not None else None
     estado = ("sin_datos" if quedan is None else "agotado" if not en_unidad(p, quedan)   # 0, tal como se enseña
-              else "poco" if dias is not None and dias < DIAS else "ok")
+              else "poco" if dias is not None and dias <= AVISO_DIAS else "ok")
     return {**{k: v for k, v in p.items() if k not in ("existencias_g", "consumo_extra_g")},
             "existencias": en_unidad(p, quedan), "unidad": unidad_de(p), "envase_palabra": envase_palabra(p),
             "existencias_g": None if quedan is None else round(quedan), "unidad_peso": "ml" if es_liquido(p) else "g",
@@ -215,8 +215,8 @@ def a_la_cesta(c, ahora: datetime, id: int) -> dict:
 
 
 def _anadir(c, ahora: datetime, p: dict):
-    """Pone el producto en la compra con lo que falta para los próximos `CESTA_DIAS`, en envases (sin commit)."""
-    necesita = _gasto(p, uso_del_menu(c, ahora, ahora + timedelta(days=CESTA_DIAS), {p["id"]: p}), CESTA_DIAS)
+    """Pone el producto en la compra con lo que falta para los próximos 7 días, en envases (sin commit)."""
+    necesita = _gasto(p, uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), {p["id"]: p}), DIAS)
     falta = necesita - (p["existencias_g"] or 0)
     cantidad = para_comprar(p["nombre"], falta, p) if falta > 0 else f"1 × {p['envase']}" if p["envase"] else None
     cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
