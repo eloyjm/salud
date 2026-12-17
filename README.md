@@ -32,7 +32,7 @@ Se descuentan solas con el menú de la semana (o la plantilla más reciente si e
 el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y sin `comprar: false`: lo que se come fuera no gasta.
 Hasta que no se indica cuánto queda de un producto o se compra, está «sin datos». A cero está «agotado», lo gaste el menú o no.
 Con existencias y sin consumo está «ok», sin días: `consumo_extra_semanal` permite calcularlos.
-Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
+Cuando no llega a una semana (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
 
 ## Cómo está hecho
 
@@ -73,7 +73,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `GET /api/despensa/alertas` (solo `poco` y `agotado`); cada producto, también en `GET /api/productos`, con `existencias`,
   `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes` (null sin consumo), `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.
   `PUT /api/productos/<id>/existencias` ({existencias} o {delta}, y `motivo`); `PATCH /api/productos/<id>` (`unidad`,
-  `consumo_extra_semanal`, `aviso_dias`, `ajuste`, `supermercado`); `POST /api/productos/<id>/cesta` (lo que falta para 7 días,
+  `consumo_extra_semanal`, `ajuste`, `supermercado`); `POST /api/productos/<id>/cesta` (lo que falta para 10 días,
   en envases; si ya está pendiente, ese artículo con `ya_estaba`). `PATCH /api/compra/<id>` con `hecho` suma lo comprado
   (`cantidad_comprada` o lo que diga la cantidad) y al desmarcarlo lo resta; `sumado` dice cuánto y
   `despensa`, qué ha pasado: `sumado`, `iniciado` (no había datos: las existencias empiezan con lo comprado), `restado`,
