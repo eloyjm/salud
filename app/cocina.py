@@ -501,7 +501,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     @r.get("/despensa/alertas")
     def ver_alertas():
-        """Lo que se ha acabado o no llega a una semana."""
+        """Lo que se ha acabado o le quedan 2 días o menos."""
         with closing(bd()) as c:
             return [p for p in existencias.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")]
 
