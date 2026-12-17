@@ -48,9 +48,6 @@ def _bd() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
-    if "aviso_dias" in {f[1] for f in c.execute("PRAGMA table_info(productos)")}:
-        # Una vez (2026-12-17): el aviso por producto deja paso a la semana para todos. Se borra cuando esté hecho.
-        c.execute("ALTER TABLE productos DROP COLUMN aviso_dias")
     return c
 
 
