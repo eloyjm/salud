@@ -473,6 +473,14 @@ function macro(nombre, valor, objetivo, color) {
     objetivo ? ` / ${n(objetivo)}` : ""} g</span></div><div class="barra"><i style="width:${pct}%;background:${color}"></i></div></div>`;
 }
 const marca = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+// Gasto del día: base sin entreno + el entreno (del reloj o estimado por tipo de sesión); estimado hasta tener el real
+const FUENTE_ENTRENO = { reloj: "del reloj", gym: "gym estimado", hyrox: "Hyrox estimado" };
+function pildoraGasto(g) {
+  if (!g || !g.kcal) return "";
+  const e = g.detalle && g.detalle.entreno ? ` = ${n(g.detalle.base)} + ${n(g.detalle.entreno)} ${FUENTE_ENTRENO[g.detalle.entreno_fuente] || ""}` : "";
+  return `<span class="pildora">Gasto <b>${n(g.kcal)}</b>${e} ${g.fuente === "adaptativo" ? "(real)" : "(estimado)"}</span>`;
+}
+
 async function pintarHoy() {
   $("despues").disabled = fecha >= hoyISO();
   const r = await api(`/api/resumen?fecha=${fecha}`);
@@ -489,7 +497,7 @@ async function pintarHoy() {
     `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Día de descanso"}</span>`,
     r.peso ? `<span class="pildora">Peso <b>${d1(r.peso)} kg</b></span>` : "",
     r.grasa_pct ? `<span class="pildora">Grasa <b>${d1(r.grasa_pct)} %</b></span>` : "",
-    r.gasto.kcal ? `<span class="pildora">Gasto <b>${n(r.gasto.kcal)}</b> ${r.gasto.fuente === "adaptativo" ? "(real)" : "(estimado)"}</span>` : "",
+    pildoraGasto(r.gasto),
     d.pasos != null ? `<span class="pildora">Pasos <b>${n(d.pasos)}</b></span>` : "",
     d.sueno_h != null ? `<span class="pildora">Sueño <b>${d1(d.sueno_h)} h</b></span>` : "",
   ].join("");
@@ -705,7 +713,7 @@ async function pintarMenu(el) {
       <div>${macro("Proteína", tot.proteina || 0, o.proteina, "var(--prot)")}${macro("Hidratos", tot.hidratos || 0, o.hidratos, "var(--hc)")}${
         macro("Grasa", tot.grasa || 0, o.grasa, "var(--grasa)")}</div></div>
       <div class="pildoras"><span class="pildora">Planeado</span><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
-        r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>` : ""}</div></div>
+        r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>${pildoraGasto(r.gasto)}` : ""}</div></div>
     <h2 class="titulo-plan">Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>¿Lo has comido? Toca +</small></h2>
     ${tomas.length ? Object.keys(MOMENTO).filter((mo) => tomas.some((t) => t.momento === mo)).map((mo) => {
       // Una tarjeta por comida del día, con lo que suma

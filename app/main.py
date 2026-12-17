@@ -25,7 +25,7 @@ ESTATICOS = RAIZ / "static"
 DATOS = Path(os.environ.get("SALUD_DATOS", RAIZ / "datos"))
 ZONA = ZoneInfo("Europe/Madrid")
 PERFIL_CAMPOS = {"nacimiento", "sexo", "altura_cm", "actividad", "objetivo", "ritmo_kg_semana", "dias_entreno",
-                 "proteina_g_kg", "grasa_g_kg", "notas"}
+                 "dias_hyrox", "kcal_gym", "kcal_hyrox", "proteina_g_kg", "grasa_g_kg", "notas"}
 
 app = FastAPI(title="Salud", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -147,16 +147,25 @@ def _es_entreno(perfil: dict, dia: dict | None, fecha: date) -> bool:
 
 
 def _calculo(perfil, pesos, kcal_dia, fecha: date, dia: dict | None) -> dict:
+    """Gasto y objetivo de un día. `gasto.kcal` es el del día; `gasto.media`, el medio de la semana; `gasto.detalle`,
+    de qué sale el del día (base sin entreno + kcal del entreno y su fuente: reloj, gym o hyrox)."""
     peso = calculos.peso_tendencia(pesos, fecha)
     # Un día futuro (el menú) va con el gasto de hoy: su ventana tendría días aún sin apuntar
     adaptativo = calculos.gasto_adaptativo(kcal_dia, pesos, min(fecha, _hoy()))
-    media = adaptativo or calculos.gasto_formula(perfil, peso, fecha)
     entreno = _es_entreno(perfil, dia, fecha)
-    gasto = calculos.gasto_del_dia(perfil, peso, media, entreno) if media and peso else None
+    base = calculos.gasto_base(perfil, peso, fecha)
+    if adaptativo:   # la media real, con la misma diferencia entre entreno y descanso que la fórmula
+        base = adaptativo - calculos.entreno_medio(perfil)
+    gasto = media = detalle = None
+    if base:
+        extra, fuente = calculos.kcal_entreno(perfil, fecha, entreno, (dia or {}).get("kcal_ejercicio"))
+        gasto, media = base + extra, adaptativo or base + calculos.entreno_medio(perfil)
+        detalle = {"base": round(base), "entreno": round(extra), "entreno_fuente": fuente}
     return {"peso_tendencia": peso, "entreno": entreno,
             "gasto": {"kcal": round(gasto) if gasto else None, "media": round(media) if media else None,
-                      "fuente": "adaptativo" if adaptativo else ("formula" if gasto else None)},
-            "objetivo": calculos.objetivos(perfil, peso, gasto, entreno)}
+                      "fuente": "adaptativo" if adaptativo else ("formula" if gasto else None),
+                      "detalle": detalle},
+            "objetivo": calculos.objetivos(perfil, peso, gasto)}
 
 
 def _comidas(c, desde: date, hasta: date) -> list[dict]:
@@ -205,9 +214,12 @@ def cambiar_perfil(cambios: dict):
         raise HTTPException(400, f"Campos que no existen: {', '.join(sorted(raros))}")
     if cambios.get("nacimiento"):
         _fecha(cambios["nacimiento"])
-    if "dias_entreno" in cambios and not all(isinstance(d, int) and 0 <= d <= 6
-                                             for d in cambios["dias_entreno"] or []):
-        raise HTTPException(400, "dias_entreno: lista de 0 (lunes) a 6 (domingo)")
+    for campo in ("dias_entreno", "dias_hyrox"):
+        if campo in cambios and not all(isinstance(d, int) and 0 <= d <= 6 for d in cambios[campo] or []):
+            raise HTTPException(400, f"{campo}: lista de 0 (lunes) a 6 (domingo)")
+    for campo in ("kcal_gym", "kcal_hyrox"):
+        if cambios.get(campo) is not None and not (isinstance(cambios[campo], (int, float)) and 0 <= cambios[campo] <= 2000):
+            raise HTTPException(400, f"{campo}: kcal activas de una sesión, de 0 a 2000")
     if cambios.get("actividad") and cambios["actividad"] not in calculos.FACTORES:
         raise HTTPException(400, f"actividad: {', '.join(calculos.FACTORES)}")
     if cambios.get("objetivo") and cambios["objetivo"] not in calculos.RITMOS:
