@@ -597,14 +597,14 @@ const emojiPlato = (nombre) => (EMOJI_PLATO.find(([k]) => sinTilde(nombre).inclu
 // «1 yogur (120 g)»; Open Food Facts a veces trae «1 portion (120 g)» o «120 g»: entonces «1 ración · 120 g»
 const racionTxt = (p) => !p.racion_g ? (p.racion || "") : p.racion && !/\d\s*g\b|portion|serving/i.test(p.racion)
   ? `${p.racion} · ${n(p.racion_g)} g` : `1 ración · ${n(p.racion_g)} g`;
-// Existencias: 5 puntos sobre 14 días y lo que dura
+// Existencias: 5 puntos sobre una semana (la compra se hace a una semana vista) y lo que dura
 const ESTADOS = { agotado: 0, poco: 1, ok: 2, sin_datos: 3 };
 const seAcaba = (p) => p.estado === "poco" || p.estado === "agotado";
 const dura = (p) => p.estado === "sin_datos" ? "Sin datos" : p.estado === "agotado" ? "Agotado" : p.dias_restantes == null ? "Sin consumo estimado" : p.dias_restantes < 1 ? "Menos de 1 día"
   : p.dias_restantes > 60 ? "Más de 60 días" : `≈ ${n(p.dias_restantes)} ${n(p.dias_restantes) === "1" ? "día" : "días"}`;
 const puntosStock = (p) => {
   const sinDias = p.estado === "ok" && p.dias_restantes == null;   // hay, pero no se sabe para cuánto: un solo punto
-  const llenos = ["sin_datos", "agotado"].includes(p.estado) ? 0 : sinDias ? 1 : Math.min(5, Math.max(1, Math.round(p.dias_restantes / 14 * 5)));
+  const llenos = ["sin_datos", "agotado"].includes(p.estado) ? 0 : sinDias ? 1 : Math.min(5, Math.max(1, Math.round(p.dias_restantes / 7 * 5)));
   return `<div class="stock ${p.estado}"><span aria-hidden="true">${(sinDias ? [0] : [0, 1, 2, 3, 4]).map((i) => `<i class="${i < llenos ? "si" : ""}"></i>`).join("")}</span><b>${dura(p)}</b></div>`; };
 // La unidad en la que se cuenta un producto (o un artículo): «paquete(s)» si se compra en envase de peso fijo
 const nombreUnidad = (o, x = 2) => o.unidad === "envase" ? `${o.envase_palabra}${Math.abs(x - 1) < 1e-9 ? "" : o.envase_palabra.endsWith("s") ? "" : "s"}` : o.unidad;
@@ -782,8 +782,7 @@ function hojaProducto(p) {
           [p.unidad_peso, p.unidad_peso === "ml" ? "En ml" : "En gramos"]].map(([u, t]) => `<button type="button" data-u="${u}" class="${p.unidad === u ? "activo" : ""}">${t}</button>`).join("")}</div>` : ""}
         <label>Existencias<div class="paso"><button type="button" data-paso="-1" aria-label="Quitar">−</button><div class="campo"><input id="st-quedan" type="number" inputmode="decimal"
           min="0" step="any" value="${p.existencias ?? ""}" placeholder="Cantidad"><span>${nombreUnidad(p)}</span></div><button type="button" data-paso="1" aria-label="Añadir">+</button></div></label>
-        <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${nombreUnidad(p)}</span></div></label>
-        <label>Avisar cuando queden menos de<div class="campo"><input id="st-aviso" type="number" inputmode="decimal" min="0" max="60" step="any" value="${p.aviso_dias}"><span>días</span></div></label></div>
+        <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${nombreUnidad(p)}</span></div></label></div>
         <div class="formu"><button type="button" class="boton suave" id="st-acabado">Se ha acabado</button><button class="boton">Guardar</button></div>
       </form>
       ${p.en_cesta ? `<p style="color:var(--acento);font-weight:600">✓ Ya en la cesta</p>` : `<button class="boton suave" id="st-cesta">Añadir a la cesta</button>`}
@@ -822,7 +821,7 @@ function hojaProducto(p) {
   $("form-stock").onsubmit = (e) => {
     e.preventDefault();
     const q = $("st-quedan").value;   // solo si ha cambiado: guardar otra cosa no es un recuento
-    guardarStock(q !== "" && +q !== p.existencias ? +q : null, { consumo_extra_semanal: +$("st-extra").value || 0, aviso_dias: +$("st-aviso").value || 0 });
+    guardarStock(q !== "" && +q !== p.existencias ? +q : null, { consumo_extra_semanal: +$("st-extra").value || 0 });
   };
   $("st-acabado").onclick = () => guardarStock(0);
   if ($("st-unidad")) $("st-unidad").onclick = (e) => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u !== p.unidad) guardarStock(null, { unidad: b.dataset.u }); };

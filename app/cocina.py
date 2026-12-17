@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
     categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
-    existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0, aviso_dias REAL NOT NULL DEFAULT 3,
+    existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0,
     ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT, cesta_auto TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
@@ -156,7 +156,6 @@ class AjustesProducto(BaseModel):
     supermercado: Supermercado | None = None
     unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
-    aviso_dias: float = Field(3, ge=0, le=60)
     ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado
 
 
@@ -502,7 +501,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     @r.get("/despensa/alertas")
     def ver_alertas():
-        """Lo que se ha acabado o se acaba antes de su `aviso_dias`."""
+        """Lo que se ha acabado o no llega a una semana."""
         with closing(bd()) as c:
             return [p for p in existencias.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")]
 
