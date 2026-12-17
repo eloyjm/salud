@@ -1,23 +1,26 @@
 """Las cuentas de la dieta: gasto, objetivos del día y tendencia de peso. Funciones puras, sin BD.
 
-- Gasto de partida: Mifflin-St Jeor × factor de actividad (del perfil, sin el gimnasio) + lo que gastan los entrenos.
+- Gasto del día (estimado): Mifflin-St Jeor × factor de la vida diaria SIN el gimnasio (sedentario 1,2) + las kcal
+  activas del entreno de ese día: las del reloj (kcal_ejercicio del día) o, si no hay, la estimación por tipo de
+  sesión del perfil (gym, Hyrox). Un día de descanso es solo BMR × factor.
 - Gasto real (adaptativo): con al menos MIN_DIAS_COMIDA días apuntados y pesos al principio y al final de una ventana
-  de VENTANA días, gasto = media de lo comido − variación de peso × KCAL_KG / días. Es la cuenta que corrige al reloj
-  y a la fórmula: si comes 2.300 y tu peso no se mueve, gastas 2.300.
-- Los dos son la media de la semana. El gasto de cada día sale de ella: los de entreno gastan KCAL_ENTRENO_KG × peso
-  más que los de descanso, con la misma media semanal.
-- Objetivo: gasto del día + ritmo (kg/semana) × KCAL_KG / 7. Con un ritmo positivo nunca queda por debajo del gasto.
-- Macros: proteína y grasa por kg de peso (más grasa en descanso); los hidratos, lo que queda.
+  de VENTANA días, gasto medio = media de lo comido − variación de peso × KCAL_KG / días. Corrige a la fórmula y al
+  reloj: si comes 2.300 y tu peso no se mueve, gastas 2.300. El de cada día conserva la diferencia entre entreno y
+  descanso: media real − media de los entrenos de la semana + el entreno de ese día.
+- Objetivo: gasto del día + ritmo (kg/semana) × KCAL_KG / 7: superávit en volumen, déficit en definir, nada en mantener.
+- Macros: proteína 2 g/kg, grasa 1 g/kg (nunca menos de 0,8) y los hidratos, lo que queda.
 """
 from datetime import date
 
 KCAL_KG = 7700          # kcal por kg de peso corporal (aprox.)
 VENTANA = 21            # días para el gasto adaptativo
 MIN_DIAS_COMIDA = 14    # días con comidas apuntadas dentro de la ventana para fiarse
-KCAL_ENTRENO_KG = 5     # kcal por kg de peso que suma una sesión (pesas o cardio de ~1 h) a un día de descanso
-GRASA_DESCANSO = 1.5    # en descanso, la grasa del perfil × 1,5 (y esas kcal menos de hidratos)
-# Día a día sin el gimnasio, que se suma aparte. 1,2 es estar en cama o en silla de ruedas; una vida de oficina, ~1,4
-FACTORES = {"sedentario": 1.4, "ligero": 1.5, "moderado": 1.6, "muy_activo": 1.8}
+# Vida diaria sin el gimnasio (los entrenos se suman aparte): 1,2 es teletrabajo y poco más
+FACTORES = {"sedentario": 1.2, "ligero": 1.375, "moderado": 1.55, "muy_activo": 1.725}
+# kcal activas de una sesión cuando el reloj no ha apuntado nada; en el perfil, kcal_gym y kcal_hyrox
+KCAL_SESION = {"gym": 400, "hyrox": 450}
+PROTEINA_G_KG = 2.0
+GRASA_G_KG, GRASA_MIN_G_KG = 1.0, 0.8
 # Ritmo por defecto, en fracción del peso por semana
 RITMOS = {"definir": -0.005, "mantener": 0.0, "recomposicion": -0.0025, "volumen": 0.0025}
 
@@ -38,23 +41,38 @@ def peso_tendencia(pesos: list[tuple[str, float]], hasta: date, dias: int = 7) -
     return round(sum(tramo) / len(tramo), 2) if tramo else anteriores[-1][1]
 
 
-def _entrenos_dia(perfil: dict) -> float:
-    """Entrenos por día de media, según los días de entreno del perfil."""
-    return len(set(perfil.get("dias_entreno") or [])) / 7
-
-
-def gasto_formula(perfil: dict, peso: float | None, hoy: date) -> float | None:
-    """Gasto medio de la semana, entrenos incluidos."""
+def gasto_base(perfil: dict, peso: float | None, hoy: date) -> float | None:
+    """Gasto de un día sin entreno: Mifflin-St Jeor × factor de la vida diaria."""
     anos, altura = edad(perfil.get("nacimiento"), hoy), perfil.get("altura_cm")
     if not (anos and altura and peso):
         return None
     bmr = 10 * peso + 6.25 * altura - 5 * anos + (-161 if perfil.get("sexo") == "mujer" else 5)
-    return bmr * FACTORES[perfil.get("actividad") or "ligero"] + KCAL_ENTRENO_KG * peso * _entrenos_dia(perfil)
+    return bmr * FACTORES[perfil.get("actividad") or "ligero"]
 
 
-def gasto_del_dia(perfil: dict, peso: float, media: float, entreno: bool) -> float:
-    """El gasto de un día de entreno o de descanso, a partir de la media de la semana."""
-    return media + KCAL_ENTRENO_KG * peso * ((1 if entreno else 0) - _entrenos_dia(perfil))
+def tipo_sesion(perfil: dict, dia_semana: int) -> str:
+    return "hyrox" if dia_semana in (perfil.get("dias_hyrox") or []) else "gym"
+
+
+def kcal_sesion(perfil: dict, tipo: str) -> float:
+    valor = perfil.get(f"kcal_{tipo}")
+    return KCAL_SESION[tipo] if valor is None else valor
+
+
+def kcal_entreno(perfil: dict, fecha: date, entreno: bool, kcal_reloj: float | None) -> tuple[float, str | None]:
+    """(kcal activas del ejercicio del día, de dónde salen): las del reloj si las hay (también un partido en un día
+    de descanso); si no, en un día de entreno, la estimación de su tipo de sesión; si no, 0."""
+    if kcal_reloj:
+        return kcal_reloj, "reloj"
+    if entreno:
+        tipo = tipo_sesion(perfil, fecha.weekday())
+        return kcal_sesion(perfil, tipo), tipo
+    return 0.0, None
+
+
+def entreno_medio(perfil: dict) -> float:
+    """kcal de entreno por día de media en una semana del perfil (sus días de entreno con su estimación)."""
+    return sum(kcal_sesion(perfil, tipo_sesion(perfil, d)) for d in set(perfil.get("dias_entreno") or [])) / 7
 
 
 def gasto_adaptativo(kcal_por_dia: dict[str, float], pesos: list[tuple[str, float]], hoy: date) -> float | None:
@@ -75,16 +93,16 @@ def gasto_adaptativo(kcal_por_dia: dict[str, float], pesos: list[tuple[str, floa
     return sum(comidos) / len(comidos) - variacion * KCAL_KG / dias
 
 
-def objetivos(perfil: dict, peso: float | None, gasto: float | None, entreno: bool) -> dict | None:
-    """kcal y macros del día, con el gasto de ese día (gasto_del_dia). None si falta el perfil o el peso."""
+def objetivos(perfil: dict, peso: float | None, gasto: float | None) -> dict | None:
+    """kcal y macros del día a partir del gasto de ese día. None si falta el perfil o el peso."""
     if not (peso and gasto):
         return None
     ritmo = perfil.get("ritmo_kg_semana")
     if ritmo is None:
         ritmo = RITMOS.get(perfil.get("objetivo") or "mantener", 0.0) * peso
     kcal = gasto + ritmo * KCAL_KG / 7
-    proteina = (perfil.get("proteina_g_kg") or 2.0) * peso
-    grasa = (perfil.get("grasa_g_kg") or 0.8) * peso * (1 if entreno else GRASA_DESCANSO)
+    proteina = (perfil.get("proteina_g_kg") or PROTEINA_G_KG) * peso
+    grasa = max(perfil.get("grasa_g_kg") or GRASA_G_KG, GRASA_MIN_G_KG) * peso
     hidratos = max(kcal - proteina * 4 - grasa * 9, 0) / 4
     return {"kcal": round(kcal), "proteina": round(proteina), "hidratos": round(hidratos), "grasa": round(grasa),
             "ritmo_kg_semana": round(ritmo, 2)}

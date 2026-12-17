@@ -9,16 +9,20 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 
 ## Las cuentas (`app/calculos.py`)
 
-- **Gasto** (media de la semana): al principio, Mifflin-St Jeor × actividad del día a día (sin el gimnasio: sedentario
-  1,4, ligero 1,5, moderado 1,6, muy activo 1,8) + 5 kcal/kg por cada día de entreno del perfil. Con 14 días de comidas
-  apuntados en las últimas 3 semanas y pesajes al principio y al final, el **gasto real**: media de lo comido −
-  variación de peso × 7700 / días. Corrige a la fórmula y al reloj.
-- **Gasto del día**: los de entreno gastan 5 kcal/kg más que los de descanso, con la misma media semanal. En
-  `/api/resumen`, `gasto.kcal` es el del día y `gasto.media` el de la semana; en `/api/tendencia`, `gasto.kcal` es la media.
-- **Objetivo del día**: gasto del día + ritmo (kg/semana × 7700 / 7; por defecto −0,5 % del peso para definir, +0,25 % para
-  volumen). Con ritmo positivo nunca queda por debajo del gasto, tampoco en descanso.
-- **Macros**: proteína 2 g/kg y grasa 0,8 g/kg (cambiables en el perfil; en descanso, la grasa × 1,5); los hidratos,
-  lo que queda.
+- **Gasto del día** (estimado): Mifflin-St Jeor × actividad de la vida diaria sin el gimnasio (sedentario 1,2,
+  ligero 1,375, moderado 1,55, muy activo 1,725) + las kcal activas del entreno de ese día: las del reloj
+  (`kcal_ejercicio` del día) o, si no las hay, la estimación de la sesión del perfil (`kcal_gym` 400, `kcal_hyrox` 450;
+  los días de Hyrox, en `dias_hyrox`). Un día de descanso es solo BMR × actividad.
+- **Gasto real**: con 14 días de comidas apuntados en las últimas 3 semanas y pesajes al principio y al final, media
+  de lo comido − variación de peso × 7700 / días. Corrige a la fórmula y al reloj; el de cada día es esa media − la
+  media de los entrenos del perfil + el entreno del día (la misma diferencia entre entreno y descanso). Hasta tenerlo,
+  la app dice «estimado».
+- En `/api/resumen`, `gasto.kcal` es el del día, `gasto.media` el medio de la semana y `gasto.detalle` de qué sale el
+  del día (`base`, `entreno` y su fuente: reloj, gym o hyrox); en `/api/tendencia`, `gasto.kcal` es la media.
+- **Objetivo del día**: gasto del día + ritmo (kg/semana × 7700 / 7; por defecto −0,5 % del peso para definir, +0,25 %
+  para volumen): superávit en volumen, déficit en definir, nada en mantener.
+- **Macros**: proteína 2 g/kg y grasa 1 g/kg (cambiables en el perfil; la grasa nunca por debajo de 0,8 g/kg); los
+  hidratos, lo que queda.
 - **Peso**: media de los pesajes de los últimos 7 días.
 
 ## Comidas y menú del día
