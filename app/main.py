@@ -18,7 +18,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina, entrenos, suplementos
+from . import calculos, cocina, entrenos, existencias, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -350,6 +350,74 @@ def resumen(fecha: str | None = None):
     return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
             "comidas": comidas, "dia": dia, "peso": peso_dia["kg"] if peso_dia else None,
             "grasa_pct": peso_dia["grasa_pct"] if peso_dia else None, "suplementos": supl, **calc}
+
+
+DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+@app.get("/api/menus/comparar")
+def comparar_menu(semana: str | None = None):
+    """El menú de una semana (la de hoy si no se dice; cualquier día vale, cuenta su lunes) frente a los objetivos de
+    cada día, con su marca de entreno o descanso (la de cada fecha manda sobre los días del perfil, también en días
+    futuros). Por día: objetivo, planeado, diferencia (planeado − objetivo), ajuste por macro (ok, falta, sobra) y lo
+    comido. Solo lee: para cambiar un entreno de día, PATCH /api/dias/<fecha> y volver a comparar."""
+    f = _fecha(semana) if semana else _hoy()
+    lunes = f - timedelta(days=f.weekday())
+    with closing(_bd()) as c:
+        perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+        menu, _ = cocina.menu_de(c, lunes)
+        platos, productos = cocina.platos_y_productos(c)
+        dias = []
+        for n in range(7):
+            fecha = lunes + timedelta(days=n)
+            calc = _calculo(perfil, pesos, kcal_dia, fecha, _dia(c, fecha))
+            tomas = menu["dias"][n] if menu and n < len(menu["dias"]) else []
+            planeado = cocina.completar_tomas(tomas, platos, productos) if tomas else None
+            obj = calc["objetivo"]
+            objetivo = {k: obj[k] for k in calculos.MACROS} if obj else None
+            diferencia = calculos.restar({k: planeado[k] for k in calculos.MACROS}, objetivo) if objetivo and planeado else None
+            dias.append({"fecha": fecha.isoformat(), "dia": DIAS_SEMANA[n], "entreno": calc["entreno"],
+                         "entreno_kcal": (calc["gasto"]["detalle"] or {}).get("entreno"),
+                         "entreno_fuente": (calc["gasto"]["detalle"] or {}).get("entreno_fuente"),
+                         "objetivo": objetivo,
+                         "planeado": {k: planeado[k] for k in calculos.MACROS} if planeado else None,
+                         "tomas_sin_macros": planeado["sin_macros"] if planeado else 0,
+                         "diferencia": diferencia, "ajuste": calculos.ajuste(diferencia) if diferencia else None,
+                         "comido": _sumar(_comidas(c, fecha, fecha)), "tomas": tomas})
+    con_todo = [d for d in dias if d["diferencia"]]
+    semana_total = ({"objetivo": calculos.sumar(*(d["objetivo"] for d in con_todo)),
+                     "planeado": calculos.sumar(*(d["planeado"] for d in con_todo)),
+                     "diferencia": calculos.sumar(*(d["diferencia"] for d in con_todo)),
+                     "dias": len(con_todo)} if con_todo else None)
+    return {"semana": lunes.isoformat(), "menu": {"id": menu["id"], "nombre": menu["nombre"]} if menu else None,
+            "perfil_completo": any(d["objetivo"] for d in dias), "tolerancia": calculos.TOLERANCIA,
+            "dias": dias, "total": semana_total}
+
+
+@app.get("/api/falta")
+def lo_que_falta(fecha: str | None = None, kcal: float = Query(0, ge=0, le=10000),
+                 proteina: float = Query(0, ge=0, le=1000), hidratos: float = Query(0, ge=0, le=2000),
+                 grasa: float = Query(0, ge=0, le=1000)):
+    """Lo que queda del día (hoy si no se dice) con lo apuntado más un supuesto aún sin apuntar (kcal y macros de lo
+    que va a comer fuera), y hasta 3 combinaciones de sus platos, en las porciones que tiene guardadas, que lo cuadran:
+    con lo que hay en casa y sin nada que no le guste. Solo lee: lo que coma se apunta después con POST /api/comidas."""
+    f = _fecha(fecha) if fecha else _hoy()
+    supuesto = {"kcal": kcal, "proteina": proteina, "hidratos": hidratos, "grasa": grasa}
+    with closing(_bd()) as c:
+        perfil, pesos, kcal_dia, dia = _perfil(c), _pesos(c), _kcal_por_dia(c), _dia(c, f)
+        apuntado = _sumar(_comidas(c, f, f))
+        productos = existencias.poner_al_dia(c, _ahora())
+        c.commit()
+        opciones = cocina.opciones_para_completar(c, productos)
+    calc = _calculo(perfil, pesos, kcal_dia, f, dia)
+    if not calc["objetivo"]:
+        raise HTTPException(409, "Faltan datos del perfil o un pesaje para tener objetivos")
+    objetivo = {k: calc["objetivo"][k] for k in calculos.MACROS}
+    falta = calculos.restar(objetivo, apuntado, supuesto)
+    return {"fecha": f.isoformat(), "entreno": calc["entreno"], "objetivo": objetivo, "apuntado": apuntado,
+            "supuesto": {k: round(v) for k, v in supuesto.items()}, "falta": falta,
+            "ajuste": calculos.ajuste({k: -v for k, v in falta.items()}),
+            "propuestas": calculos.combinar(falta, opciones)}
 
 
 @app.get("/api/tendencia")

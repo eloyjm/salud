@@ -9,8 +9,13 @@
   descanso: media real − media de los entrenos de la semana + el entreno de ese día.
 - Objetivo: gasto del día + ritmo (kg/semana) × KCAL_KG / 7: superávit en volumen, déficit en definir, nada en mantener.
 - Macros: proteína 2 g/kg, grasa 1 g/kg (nunca menos de 0,8) y los hidratos, lo que queda.
+- Planeado frente a objetivo: diferencia (planeado − objetivo) y ajuste por macro (ok, falta, sobra) con TOLERANCIA.
+- Lo que falta: objetivo − lo apuntado − lo que se supone (comer fuera); y combinar() busca las porciones de platos que
+  mejor lo cuadran (kcal y proteína primero; pasarse de kcal pesa el doble que quedarse corto).
 """
+import heapq
 from datetime import date
+from itertools import combinations, product
 
 KCAL_KG = 7700          # kcal por kg de peso corporal (aprox.)
 VENTANA = 21            # días para el gasto adaptativo
@@ -114,3 +119,64 @@ def imc(peso: float | None, altura_cm: float | None) -> dict | None:
     valor = peso / (altura_cm / 100) ** 2
     clase = ("bajo peso" if valor < 18.5 else "saludable" if valor < 25 else "sobrepeso" if valor < 30 else "obesidad")
     return {"valor": round(valor, 1), "clase": clase}
+
+
+# --- planeado frente a objetivo y lo que falta ---------------------------------------------------------------------
+MACROS = ("kcal", "proteina", "hidratos", "grasa")
+# Lo que se da por bueno al comparar un día con su objetivo (o lo que queda por comer)
+TOLERANCIA = {"kcal": 100, "proteina": 10, "hidratos": 25, "grasa": 10}
+MAX_PLATOS = 3   # en una combinación para lo que falta
+
+
+def restar(a: dict, *b: dict | None) -> dict:
+    """a − b − … por macro, redondeado."""
+    return {k: round(a[k] - sum((x or {}).get(k) or 0 for x in b)) for k in MACROS}
+
+
+def sumar(*a: dict) -> dict:
+    return {k: round(sum(x[k] for x in a)) for k in MACROS}
+
+
+def ajuste(diferencia: dict) -> dict:
+    """Por macro, con diferencia = planeado − objetivo: «ok» dentro de TOLERANCIA, «falta» o «sobra»."""
+    return {k: "ok" if abs(v) <= TOLERANCIA[k] else "falta" if v < 0 else "sobra" for k, v in diferencia.items()}
+
+
+def _error(falta: dict, suma: dict, n: int) -> float:
+    """Lo lejos que deja una combinación de lo que falta; cada macro en unidades de su tolerancia."""
+    d = {k: (falta[k] - suma[k]) / TOLERANCIA[k] for k in MACROS}   # > 0: aún falta; < 0: se pasa
+    return (d["kcal"] ** 2 * (2 if d["kcal"] < 0 else 1) + d["proteina"] ** 2 * (1 if d["proteina"] > 0 else 0.3)
+            + 0.5 * d["hidratos"] ** 2 + 0.5 * d["grasa"] ** 2 + 0.1 * n)
+
+
+def combinar(falta: dict, opciones: list[dict], cuantas: int = 3) -> list[dict]:
+    """Las `cuantas` combinaciones de hasta MAX_PLATOS platos (cada uno una vez, en una de sus porciones) que mejor
+    cuadran lo que falta. `opciones`: {plato_id, raciones, kcal, proteina, hidratos, grasa, …} ya por esas raciones.
+    Devuelve [{opciones, total, queda}] (queda = falta − total); nada si ya no falta nada."""
+    if falta["kcal"] <= TOLERANCIA["kcal"] and falta["proteina"] <= TOLERANCIA["proteina"]:
+        return []
+    tope = falta["kcal"] + 2 * TOLERANCIA["kcal"]
+    por_plato: dict = {}
+    for o in opciones:
+        if o["kcal"] <= tope:
+            por_plato.setdefault(o["plato_id"], []).append(o)
+    def todas():
+        for n in range(1, MAX_PLATOS + 1):
+            for grupo in combinations(por_plato.values(), n):
+                for elegidas in product(*grupo):
+                    suma = {k: sum(o[k] for o in elegidas) for k in MACROS}
+                    if suma["kcal"] <= tope:
+                        yield _error(falta, suma, n), elegidas, suma
+    # De sobra para encontrar `cuantas` juegos de platos distintos
+    mejores = heapq.nsmallest(cuantas * 50, todas(), key=lambda x: x[0])
+    vistas, salida = set(), []
+    for _, elegidas, suma in mejores:   # una por juego de platos: no tres veces lo mismo con otra porción
+        platos = frozenset(o["plato_id"] for o in elegidas)
+        if platos in vistas:
+            continue
+        vistas.add(platos)
+        total = {k: round(v) for k, v in suma.items()}
+        salida.append({"opciones": list(elegidas), "total": total, "queda": restar(falta, total)})
+        if len(salida) == cuantas:
+            break
+    return salida

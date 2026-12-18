@@ -617,8 +617,9 @@ def test_menu_del_dia_para_el_widget(cliente):
     assert comida["kcal"] == 2 * pasta["kcal"] + 100
     assert [(p["nombre"], p["cantidad"], p["comida_id"]) for p in comida["platos"]] == [
         ("Pasta con pollo", "×2", None), ("Yogur", "1 yogur", c["id"])]
+    assert comida["platos"][0]["ingredientes"][0] == {"nombre": "Pechuga de pollo", "producto_id": None, "gramos": 300}
     assert r["comidas"][1]["platos"][0] == {"plato_id": None, "nombre": "fruta", "raciones": 1, "cantidad": None,
-                                            "kcal": None, "proteina": None, "comida_id": None}
+                                            "ingredientes": [], "kcal": None, "proteina": None, "comida_id": None}
     assert r["comidas"][2]["platos"][0]["comida_id"] is None          # el segundo yogur, aún no
     assert r["kcal"] == 2 * pasta["kcal"] + 200
     assert r["comidas"][0]["comido"] == 100 and r["comido"] == {"kcal": 100, "proteina": 10}

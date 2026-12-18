@@ -24,6 +24,15 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 - **Macros**: proteína 2 g/kg y grasa 1 g/kg (cambiables en el perfil; la grasa nunca por debajo de 0,8 g/kg); los
   hidratos, lo que queda.
 - **Peso**: media de los pesajes de los últimos 7 días.
+- **Entreno o descanso de un día**: la marca de esa fecha (`PATCH /api/dias/<fecha>` con `entreno`) manda, también en
+  días futuros; sin marca, openGym (hasta hoy) y si no, `dias_entreno` del perfil. Cambiar un entreno de día es marcar
+  las dos fechas y volver a comparar la semana.
+- **Planeado frente a objetivo** (`GET /api/menus/comparar`): diferencia = planeado − objetivo, y por macro `ok`
+  (dentro de ±100 kcal, ±10 g de proteína, ±25 g de hidratos, ±10 g de grasa), `falta` o `sobra`.
+- **Lo que falta** (`GET /api/falta`): objetivo − lo apuntado − lo que se supone de lo que come fuera; y las 3
+  combinaciones de hasta 3 platos (en sus porciones guardadas) que mejor lo cuadran: primero kcal y proteína, y pasarse
+  de kcal pesa el doble que quedarse corto. Solo platos que no sean desayunos, que tengan sus ingredientes en casa para
+  esa porción y que no lleven nada que no le guste (las palabras de un gusto «no» en su nombre o sus ingredientes).
 
 ## Comidas y menú del día
 
@@ -53,7 +62,7 @@ Cuando quedan 3 días o menos (o se acaba) pasa solo a la compra, una vez por av
 | `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
 | `app/entrenos.py` | Las sesiones de openGym (token de solo lectura `SALUD_OPENGYM_TOKEN` en `~/.config/salud/salud.env`): días de entreno reales, series por músculo |
 | `scripts/instalar-opengym.sh` | Instala openGym (versión fija, sin Docker): API como servicio de usuario, web con nginx en 127.0.0.1:8500, tailnet :10004 |
-| `app/calculos.py` | Gasto, objetivos, macros, IMC y tendencia de peso (funciones puras) |
+| `app/calculos.py` | Gasto, objetivos, macros, IMC, tendencia de peso, planeado frente a objetivo y combinaciones para lo que falta (funciones puras) |
 | `static/index.html` | La app (se añade a la pantalla de inicio del iPhone: `manifest.webmanifest` e iconos): Hoy (anillo de kcal, macros, suplementos para marcar, comidas), Entreno, Cocina (menú, platos, despensa, gustos, probados, suplementos), Compra y Progreso (peso y % grasa, kcal, proteína, constancia) |
 | `scripts/instalar.sh` | Instala o actualiza todo como eloy: clon en `~/salud`, servicio de usuario, despliegue y `tailscale serve` |
 | `scripts/desplegar.sh` | `salud-github.timer` cada 5 min: tests → copia de la BD → avance → reinicio → `/salud` → vuelta atrás |
@@ -75,7 +84,10 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se
   ofrecen al apuntarlo, en su unidad; cada ingrediente con `gramos` por ración, `producto_id` y
   `comprar`; al leerlos, `faltan`: los ingredientes que no hay en casa, para «Disponibles»: con existencias, si se ha acabado o no llega a una ración; sin ellas, si está pendiente en la compra), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
-  `PUT|DELETE /api/menus/<id>`; `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
+  `PUT|DELETE /api/menus/<id>` (cada toma con `cantidad` e `ingredientes`: `gramos` reales por sus raciones, `unidades` si
+  el producto se cuenta, como huevos o yogures; sin gramos conocidos, `cantidad_racion`);
+  `GET /api/menus/comparar?semana` (cualquier día de la semana; por día: `entreno`, `objetivo`, `planeado`, `diferencia`,
+  `ajuste`, `comido`, `tomas`; y el `total` de la semana); `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
   `POST /api/compra/desde-menu/<id>` (suma gramos por producto y redondea a envases: «4 × paquete de 225 g · necesitas 50 lonchas» y hereda el supermercado del producto); `GET|POST /api/probados` (con valoración pasa a gustos)
 - Existencias (en la `unidad` del producto: g, ml o ud): `GET /api/despensa/existencias` (lo que antes se acaba, primero) y
   `GET /api/despensa/alertas` (solo `poco` y `agotado`); cada producto, también en `GET /api/productos`, con `existencias`,
@@ -90,7 +102,9 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
 - Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`
 - `GET /api/entrenos?dias` (sesiones de openGym y series por músculo de 7 días)
-- `GET /api/resumen?fecha` (el día frente al objetivo), `GET /api/tendencia?dias&hasta`, `GET /salud`
+- `GET /api/resumen?fecha` (el día frente al objetivo),
+  `GET /api/falta?fecha&kcal&proteina&hidratos&grasa` (lo que queda con lo apuntado y un supuesto de lo que come fuera, y
+  `propuestas`: [{opciones (plato, cantidad, raciones, macros, ingredientes en gramos), total, queda}]), `GET /api/tendencia?dias&hasta`, `GET /salud`
 
 ## Desplegar
 
