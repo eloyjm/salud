@@ -11,7 +11,8 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   (desayuno, primero, principal, acompañamiento, postre, merienda); si no se da, se deduce del nombre. Sus
   porciones son las cantidades que tienen sentido al apuntarlo, en su unidad («4 croquetas» = 0,67 raciones,
   «1 yogur», «½ pizza»): la ración es a lo que van los macros.
-- Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes.
+- Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes. Cada toma
+  sale con su cantidad y los gramos reales de cada ingrediente por sus raciones (0,83 de una pasta de 150 g → 125 g).
 - Compra: cada artículo con su supermercado (Dia, Mercadona, Mas, HSN o ninguno: «Donde sea»); los que salen de un menú
   heredan el de su producto de la despensa.
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
@@ -31,7 +32,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import existencias
-from .cantidades import clave, envase_de, gramos_ingrediente, para_comprar, sumar_cantidades
+from .cantidades import clave, contable, envase_de, gramos_ingrediente, gramos_unidad, para_comprar, sumar_cantidades
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NULL, nivel TEXT NOT NULL,
@@ -282,6 +283,46 @@ def cantidad_plato(porciones: list[dict], raciones: float) -> str:
     return x["texto"] if x else "1 ración" if raciones == 1 else f"×{raciones:g}".replace(".", ",")
 
 
+def ingredientes_en(plato: dict, raciones: float, productos: dict[int, dict]) -> list[dict]:
+    """Los ingredientes de `raciones` del plato en gramos reales (redondeados) y, si su producto se cuenta (huevos,
+    yogures), en unidades; sin gramos conocidos, gramos None y la cantidad de una ración tal cual."""
+    salida = []
+    for ing in plato["ingredientes"]:
+        prod = productos.get(ing.get("producto_id"))
+        g = gramos_ingrediente(ing, prod)
+        x = {"nombre": ing["nombre"], "producto_id": ing.get("producto_id"),
+             "gramos": int(g * raciones + 0.5) if g else None}
+        if g and prod and contable(prod):
+            x["unidades"] = round(g * raciones / gramos_unidad(prod), 1)
+        if not g:
+            x["cantidad_racion"] = ing.get("cantidad")
+        salida.append(x)
+    return salida
+
+
+def completar_tomas(tomas: list[dict], platos: dict[int, dict], productos: dict[int, dict]) -> dict:
+    """Pone a cada toma su plato, cantidad e ingredientes en gramos, y devuelve lo que suman. Las tomas sin plato
+    (una descripción, «fuera») no tienen macros: van en `sin_macros`."""
+    suma = dict.fromkeys(MACROS, 0.0)
+    sin_macros = 0
+    for t in tomas:
+        p, raciones = platos.get(t.get("plato_id")), t.get("raciones") or 1
+        t["plato"] = p["nombre"] if p else None
+        if not p:
+            sin_macros += 1
+            continue
+        t["cantidad"] = cantidad_plato(p["porciones"], raciones)
+        t["ingredientes"] = ingredientes_en(p, raciones, productos)
+        for k in MACROS:
+            suma[k] += p[k] * raciones
+    return {**{k: round(v) for k, v in suma.items()}, "sin_macros": sin_macros}
+
+
+def platos_y_productos(c) -> tuple[dict[int, dict], dict[int, dict]]:
+    return ({f["id"]: _fila(f) for f in c.execute("SELECT * FROM platos")},
+            {f["id"]: dict(f) for f in c.execute("SELECT * FROM productos")})
+
+
 def _fila(f) -> dict:
     d = dict(f)
     for k in ("ingredientes", "dias", "porciones"):
@@ -333,9 +374,9 @@ def en_la_lista(ing: dict, p: dict | None, pendientes: list[dict], productos: di
     return False
 
 
-def faltan_en(plato: dict, productos: dict[int, dict], pendientes: list[dict]) -> list[str]:
+def faltan_en(plato: dict, productos: dict[int, dict], pendientes: list[dict], raciones: float = 1) -> list[str]:
     """Los ingredientes del plato que no hay en casa. Si se sabe cuánto queda de su producto (existencias), falta
-    cuando se ha acabado o no llega a una ración; si no se sabe, cuando está pendiente en la lista de la compra."""
+    cuando se ha acabado o no llega a esas raciones; si no se sabe, cuando está pendiente en la lista de la compra."""
     por_nombre = {clave(p["nombre"]): p for p in productos.values()}
     faltan = []
     for ing in plato["ingredientes"]:
@@ -343,12 +384,39 @@ def faltan_en(plato: dict, productos: dict[int, dict], pendientes: list[dict]) -
             continue
         p = productos.get(ing.get("producto_id")) or por_nombre.get(clave(ing["nombre"]))
         if p and p["existencias_g"] is not None:
-            falta = p["existencias_g"] <= 0 or p["existencias_g"] < (gramos_ingrediente(ing, p) or 0)
+            falta = p["existencias_g"] <= 0 or p["existencias_g"] < (gramos_ingrediente(ing, p) or 0) * raciones
         else:
             falta = en_la_lista(ing, p, pendientes, productos)
         if falta:
             faltan.append(ing["nombre"])
     return faltan
+
+
+def no_le_gusta(plato: dict, gustos_no: list[str]) -> bool:
+    """El plato lleva algo que no come: todas las palabras de un gusto «no» están en su nombre o sus ingredientes."""
+    w = palabras(plato["nombre"]).union(*(palabras(i["nombre"]) for i in plato["ingredientes"]))
+    return any(palabras(g) and palabras(g) <= w for g in gustos_no)
+
+
+def opciones_para_completar(c, productos: dict[int, dict]) -> list[dict]:
+    """Lo que se puede comer en casa para completar el día: cada porción guardada de cada plato (o 1 ración si no
+    tiene) que no sea un desayuno, no lleve nada que no le guste y cuyos ingredientes haya en casa para esa porción.
+    Cada una con sus macros, su cantidad y los gramos de sus ingredientes."""
+    pendientes = [dict(a) for a in c.execute("SELECT articulo, producto_id FROM compra WHERE hecho = 0")]
+    gustos_no = [f["alimento"] for f in c.execute("SELECT alimento FROM gustos WHERE nivel = 'no'")]
+    opciones = []
+    for f in c.execute("SELECT * FROM platos ORDER BY nombre"):
+        p = _fila(f)
+        if p["tipo"] == "desayuno" or no_le_gusta(p, gustos_no):
+            continue
+        for x in p["porciones"] or [{"texto": "1 ración", "raciones": 1}]:
+            r = x["raciones"]
+            if faltan_en(p, productos, pendientes, r):
+                continue
+            opciones.append({"plato_id": p["id"], "nombre": p["nombre"], "tipo": p["tipo"], "cantidad": x["texto"],
+                             "raciones": r, **{k: round(p[k] * r, 1) for k in MACROS},
+                             "ingredientes": ingredientes_en(p, r, productos)})
+    return opciones
 
 
 def _off(codigo: str) -> dict | None:
@@ -659,19 +727,11 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     # --- menús -----------------------------------------------------------------------------------------------------
     def _menu_completo(c, f) -> dict:
+        """El menú con cada toma completa (plato, cantidad, ingredientes en gramos) y lo que suma cada día."""
         m = _fila(f)
-        platos = {p["id"]: dict(p) for p in c.execute("SELECT id, nombre, kcal, proteina, hidratos, grasa FROM platos")}
-        totales = []
-        for dia in m["dias"]:
-            suma = dict.fromkeys(MACROS, 0.0)
-            for t in dia:
-                p = platos.get(t.get("plato_id"))
-                t["plato"] = p["nombre"] if p else None
-                if p:
-                    for k in MACROS:
-                        suma[k] += p[k] * t.get("raciones", 1)
-            totales.append({k: round(v) for k, v in suma.items()})
-        m["totales_dia"] = totales
+        platos, productos = platos_y_productos(c)
+        m["totales_dia"] = [{k: v for k, v in completar_tomas(dia, platos, productos).items() if k in MACROS}
+                            for dia in m["dias"]]
         return m
 
     @r.get("/menu/hoy")
@@ -689,7 +749,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             apuntadas = [dict(x) for x in c.execute(
                 "SELECT id, descripcion, cantidad, kcal, proteina, momento, plato_id FROM comidas "
                 "WHERE cuando >= ? AND cuando < ? ORDER BY cuando", (dia.isoformat(), (dia + timedelta(days=1)).isoformat()))]
-            platos = {p["id"]: dict(p) for p in c.execute("SELECT * FROM platos")}
+            platos, productos = platos_y_productos(c)
         comidas = []
         for momento in MOMENTOS:
             libres = [x for x in apuntadas if x["momento"] == momento]
@@ -701,7 +761,8 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                     libres.remove(hecha)
                 suyas.append({"plato_id": p["id"] if p else None, "nombre": p["nombre"] if p else t.get("descripcion") or "",
                               "raciones": raciones,
-                              "cantidad": cantidad_plato(json.loads(p["porciones"] or "[]"), raciones) if p else None,
+                              "cantidad": cantidad_plato(p["porciones"], raciones) if p else None,
+                              "ingredientes": ingredientes_en(p, raciones, productos) if p else [],
                               "kcal": round(p["kcal"] * raciones) if p else None,
                               "proteina": round(p["proteina"] * raciones) if p else None,
                               "comida_id": hecha["id"] if hecha else None})
