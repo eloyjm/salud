@@ -469,6 +469,73 @@ def test_compra_unidades():
     assert para_comprar("Minipizzas", 225, mini) == "1 × caja de 9 · necesitas 8 minipizzas"
     assert para_comprar("Patata", 600, None) == "~600 g"
     assert para_comprar("Whey", 210, {"racion": "1 dosificador de 70 ml (30 g)", "racion_g": 30}) == "~210 g"
+    # con lo que hay en casa: solo lo que falta, y se dice cuánto hay
+    assert para_comprar("Pasta", 1050, pasta, 1000) == "1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg"
+    assert para_comprar("Minipizzas", 360, mini, 180) == "1 × caja de 9 · necesitas 12 minipizzas, tienes 6 minipizzas"
+    assert para_comprar("Patata", 600, None, 450) == "~150 g · necesitas ~600 g, tienes ~450 g"
+
+
+def test_compra_de_menu_resta_lo_que_hay(cliente):
+    """Lo que ya hay en la despensa no se compra: solo lo que falta, en envases; lo que hay de sobra va a
+    `cubiertos` y lo que no tiene existencias se compra entero (`sin_datos`)."""
+    from app.cantidades import gramos_comprados
+    base = {"kcal": 200, "proteina": 10, "hidratos": 30, "grasa": 5}
+
+    def producto(nombre, existencias=None, **kw):
+        p = cliente.post("/api/productos", json={"nombre": nombre, **base, **kw}).json()
+        if existencias is not None:
+            cliente.put(f"/api/productos/{p['id']}/existencias", json={"existencias": existencias})
+        return p
+    mini = producto("Minipizzas", 6, racion="3 minipizzas (90 g)", racion_g=90, envase="caja de 9", envase_g=270)
+    caldo = producto("Caldo", 1, envase="brick de 1 l", envase_g=1000)
+    pasta = producto("Macarrones", 2, racion="1 ración (75 g)", racion_g=75, envase="paquete de 500 g", envase_g=500)
+    pollo = producto("Pechuga de pollo", envase="bandeja de 500 g", envase_g=500)
+    agotado = producto("Passata", 0, envase="botella de 700 g", envase_g=700)
+    cliente.post("/api/compra", json={"articulo": "Pan"})
+    ings = [{"nombre": "Minipizzas", "gramos": 90, "producto_id": mini["id"]},
+            {"nombre": "Caldo", "cantidad": "500 ml", "producto_id": caldo["id"]},
+            {"nombre": "Macarrones", "cantidad": "150 g", "producto_id": pasta["id"]},
+            {"nombre": "Pollo", "cantidad": "150 g", "producto_id": pollo["id"]},
+            {"nombre": "Passata", "cantidad": "100 g", "producto_id": agotado["id"]},
+            {"nombre": "Pan", "cantidad": "1 barra"}, {"nombre": "Plátano", "cantidad": "1"}]
+    plato = cliente.post("/api/platos", json={"nombre": "Todo", **base, "ingredientes": ings}).json()
+    toma = {"momento": "comida", "plato_id": plato["id"]}
+    dias = [[toma], [toma], [{**toma, "raciones": 2}], [{**toma, "raciones": 3}]]      # 7 raciones
+    m = cliente.post("/api/menus", json={"nombre": "S", "semana": "2030-01-07", "dias": dias}).json()
+    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
+    anadidos = {a["articulo"]: a for a in r["anadidos"]}
+    # 1050 g de macarrones con 1 kg en casa: falta 50 g → 1 paquete (antes, 3)
+    assert anadidos["Macarrones"]["cantidad"] == "1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg"
+    assert gramos_comprados(anadidos["Macarrones"]["cantidad"], pasta) == 500    # lo que suma al marcarlo
+    # 21 minipizzas con 6: faltan 15 → 2 cajas de 9
+    assert anadidos["Minipizzas"]["cantidad"] == "2 × caja de 9 · necesitas 21 minipizzas, tienes 6 minipizzas"
+    # sin existencias apuntadas: como antes, entero, y marcado
+    assert anadidos["Pechuga de pollo"]["cantidad"] == "3 × bandeja de 500 g · necesitas ~1,1 kg"
+    assert anadidos["Pechuga de pollo"]["sin_datos"] and not anadidos["Macarrones"]["sin_datos"]
+    assert r["sin_datos"] == ["Pechuga de pollo"]
+    # sin producto: como antes
+    assert anadidos["Plátano"]["cantidad"] == "7" and not anadidos["Plátano"]["sin_datos"]
+    # lo pendiente no se toca: el pan apuntado a mano y la passata, que al agotarse entró sola
+    assert r["ya_estaban"] == 2 and "Pan" not in anadidos and "Passata" not in anadidos
+    # 3,5 l de caldo con 1 l: faltan 2,5 → 3 bricks
+    assert anadidos["Caldo"]["cantidad"] == "3 × brick de 1 l · necesitas ~3,5 l, tienes ~1 l"
+    assert r["cubiertos"] == []
+
+    # Con lo justo o de sobra no se añade: va a cubiertos
+    cliente.post("/api/compra/limpiar")
+    for a in cliente.get("/api/compra").json():
+        cliente.delete(f"/api/compra/{a['id']}")
+    cliente.put(f"/api/productos/{caldo['id']}/existencias", json={"existencias": 3.5})
+    cliente.put(f"/api/productos/{mini['id']}/existencias", json={"existencias": 30})
+    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
+    assert {a["articulo"] for a in r["anadidos"]} == {"Macarrones", "Pechuga de pollo", "Passata", "Pan", "Plátano"}
+    # agotada (0): se compra entera, sin «tienes»
+    assert {a["articulo"]: a["cantidad"] for a in r["anadidos"]}["Passata"] == "1 × botella de 700 g · necesitas ~700 g"
+    assert r["cubiertos"] == [
+        {"articulo": "Minipizzas", "necesitas": "21 minipizzas", "tienes": "30 minipizzas", "necesitas_g": 630,
+         "existencias_g": 900},
+        {"articulo": "Caldo", "necesitas": "~3,5 l", "tienes": "~3,5 l", "necesitas_g": 3500, "existencias_g": 3500}]
+    assert {a["articulo"] for a in cliente.get("/api/compra").json()} == {a["articulo"] for a in r["anadidos"]}
 
 
 def test_buscar_elegir_y_subir_foto(cliente, monkeypatch, tmp_path):
@@ -523,7 +590,8 @@ def test_compra_por_supermercado(cliente):
     # Al asignarlo en la despensa y volver a pasar el menú se rellena lo que estaba sin asignar, y solo eso
     assert cliente.patch(f"/api/productos/{leche['id']}", json={"supermercado": "Mercadona"}).json()["kcal"] == 100
     cliente.patch(f"/api/productos/{jamon['id']}", json={"supermercado": "Mercadona"})
-    assert cliente.post(f"/api/compra/desde-menu/{m['id']}").json() == {"anadidos": [], "ya_estaban": 3}
+    assert cliente.post(f"/api/compra/desde-menu/{m['id']}").json() == {"anadidos": [], "ya_estaban": 3,
+                                                                          "cubiertos": [], "sin_datos": []}
     assert lista() == {"Jamón": "Dia", "Leche": "Mercadona", "Pan": None}
 
 
