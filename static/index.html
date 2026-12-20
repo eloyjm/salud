@@ -730,7 +730,8 @@ async function pintarMenu(el) {
 }
 async function pasarACompra(id) {
   const r = await enviar(`/api/compra/desde-menu/${id}`, "POST");
-  avisar(r && r.anadidos ? `${r.anadidos.length} cosas añadidas a la compra${r.ya_estaban ? ` (${r.ya_estaban} ya estaban)` : ""}` : "Añadido a la compra");
+  avisar(r && r.anadidos ? `${r.anadidos.length} cosas añadidas a la compra${r.ya_estaban ? ` (${r.ya_estaban} ya estaban)` : ""}${
+    r.cubiertos && r.cubiertos.length ? ` · ${r.cubiertos.length} ya las tienes en casa` : ""}` : "Añadido a la compra");
 }
 
 // --- hoja inferior y apuntar --------------------------------------------------------------------------------------

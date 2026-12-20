@@ -32,7 +32,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import existencias
-from .cantidades import clave, contable, envase_de, gramos_ingrediente, gramos_unidad, para_comprar, sumar_cantidades
+from .cantidades import (clave, contable, cuanto, envase_de, gramos_ingrediente, gramos_unidad, para_comprar,
+                         sumar_cantidades)
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NULL, nivel TEXT NOT NULL,
@@ -891,16 +892,19 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     @r.post("/compra/desde-menu/{id}")
     def compra_de_menu(id: int):
         """Añade a la lista lo que hay que comprar para los platos del menú: por producto de la despensa (o por
-        nombre), sumando gramos de toda la semana y redondeando a envases («4 × paquete de 225 g»). Lo que no se
-        sabe pesar va como texto («3 ×2»); lo que no se compra (comprar: false), fuera. Cada artículo hereda el
-        supermercado de su producto; si ya estaba pendiente sin asignar, también."""
+        nombre), sumando gramos de toda la semana, quitando lo que ya hay en casa (las existencias al día del
+        producto) y redondeando a envases («1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg»). Lo que ya hay
+        de sobra no se añade: va en `cubiertos` (cuánto hace falta y cuánto hay); lo que no tiene existencias
+        apuntadas se compra entero y sale en `sin_datos`. Lo que no se sabe pesar va como texto («3 ×2»); lo que no
+        se compra (comprar: false), fuera. Lo que ya estaba pendiente en la lista no se toca (`ya_estaban`) salvo
+        para darle el supermercado de su producto si no tenía. Cada artículo nuevo hereda el de su producto."""
         with closing(bd()) as c:
+            por_id = existencias.poner_al_dia(c, ahora())
             f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
             if not f:
                 raise HTTPException(404, "Ese menú no existe")
             platos = {p["id"]: _fila(p) for p in c.execute("SELECT * FROM platos")}
-            productos = [dict(x) for x in c.execute("SELECT * FROM productos")]
-            por_id = {x["id"]: x for x in productos}
+            productos = list(por_id.values())
             menu = _fila(f)
 
             def producto_de(ing):
@@ -930,24 +934,36 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             pendientes: dict[str, list[int]] = {}
             for a in c.execute("SELECT id, articulo FROM compra WHERE hecho = 0"):
                 pendientes.setdefault(clave(a["articulo"]), []).append(a["id"])
-            nuevos = []
+            nuevos, cubiertos, sin_datos, ya_estaban = [], [], [], 0
             for j in juntos.values():
-                supermercado = j["prod"]["supermercado"] if j["prod"] else None
+                prod = j["prod"]
+                supermercado = prod["supermercado"] if prod else None
                 if clave(j["nombre"]) in pendientes:
                     if supermercado:
                         c.executemany("UPDATE compra SET supermercado = ? WHERE id = ? AND supermercado IS NULL",
                                       [(supermercado, i) for i in pendientes[clave(j["nombre"])]])
+                    ya_estaban += 1
                     continue
-                partes = [para_comprar(j["nombre"], j["gramos"], j["prod"])] if j["gramos"] else []
+                tienes = prod["existencias_g"] if prod else None
+                if prod and tienes is None:
+                    sin_datos.append(j["nombre"])
+                cubre = bool(j["gramos"]) and tienes is not None and j["gramos"] - tienes < .5
+                if cubre and not j["veces"]:
+                    cubiertos.append({"articulo": j["nombre"], "necesitas": cuanto(j["gramos"], prod),
+                                      "tienes": cuanto(tienes, prod), "necesitas_g": round(j["gramos"]),
+                                      "existencias_g": round(tienes)})
+                    continue
+                partes = [] if cubre or not j["gramos"] else [para_comprar(j["nombre"], j["gramos"], prod, tienes or 0)]
                 if j["veces"]:
                     partes.append(sumar_cantidades(j["veces"]))
                 cantidad = " + ".join(partes)
                 c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
                           "VALUES (?, ?, ?, ?, ?)", (j["nombre"], cantidad, f"menú {menu['nombre']}", supermercado,
                                                      j["prod"]["id"] if j["prod"] else None))
-                nuevos.append({"articulo": j["nombre"], "cantidad": cantidad, "supermercado": supermercado})
+                nuevos.append({"articulo": j["nombre"], "cantidad": cantidad, "supermercado": supermercado,
+                               "sin_datos": bool(prod) and tienes is None})
             c.commit()
-        return {"anadidos": nuevos, "ya_estaban": len(juntos) - len(nuevos)}
+        return {"anadidos": nuevos, "ya_estaban": ya_estaban, "cubiertos": cubiertos, "sin_datos": sin_datos}
 
     # --- probados --------------------------------------------------------------------------------------------------
     @r.get("/probados")

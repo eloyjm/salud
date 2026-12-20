@@ -122,13 +122,8 @@ def gramos_comprados(cantidad: str | None, prod: dict) -> float | None:
     return n * unidad if m and cont and resto[:4] == clave(cont[1])[:4] else None
 
 
-def para_comprar(nombre: str, gramos: float, prod: dict | None) -> str:
-    """«4 × paquete de 225 g · necesitas 107 lonchas», «4 × pack de 4 · necesitas 13 yogures» o «~880 g»."""
-    liquido = es_liquido(prod)
-    if gramos >= 1000:
-        necesitas = f"~{gramos / 1000:.1f} {'l' if liquido else 'kg'}".replace(".", ",").replace(",0 ", " ")
-    else:
-        necesitas = f"~{gramos:.0f} {'ml' if liquido else 'g'}"
+def cuanto(gramos: float, prod: dict | None) -> str:
+    """Una cantidad para leer: «8 minipizzas» si el producto se cuenta y si no «~880 g» o «~3,2 l»."""
     if cont := contable(prod):
         por_racion, palabra = cont
         ud = gramos / prod["racion_g"] * por_racion
@@ -136,12 +131,24 @@ def para_comprar(nombre: str, gramos: float, prod: dict | None) -> str:
             palabra = re.sub(r"e?s$", "", palabra)
         elif por_racion == 1:
             palabra = _plural(palabra, ud)
-        necesitas = f"{math.ceil(ud - .05):g} {palabra}"
+        return f"{math.ceil(ud - .05):g} {palabra}"
+    liquido = es_liquido(prod)
+    if gramos >= 1000:
+        return f"~{gramos / 1000:.1f} {'l' if liquido else 'kg'}".replace(".", ",").replace(",0 ", " ")
+    return f"~{gramos:.0f} {'ml' if liquido else 'g'}"
+
+
+def para_comprar(nombre: str, gramos: float, prod: dict | None, tienes: float = 0) -> str:
+    """«4 × paquete de 225 g · necesitas 107 lonchas», «4 × pack de 4 · necesitas 13 yogures» o «~880 g». Con lo que
+    ya hay en casa (`tienes`, en gramos) se compra solo lo que falta y se dice: «1 × paquete de 500 g · necesitas
+    ~1,1 kg, tienes ~1 kg»."""
+    falta = gramos - tienes
+    necesitas = cuanto(gramos, prod) + (f", tienes {cuanto(tienes, prod)}" if tienes else "")
     if prod and prod.get("envase_g"):
-        n = max(1, math.ceil(gramos / prod["envase_g"] - .05))
+        n = max(1, math.ceil(falta / prod["envase_g"] - .05))
         envase = prod.get("envase") or f"envase de {prod['envase_g']:g} g"
         return f"{n} × {envase} · necesitas {necesitas}"
-    return necesitas
+    return f"{cuanto(falta, prod)} · necesitas {necesitas}" if tienes else necesitas
 
 
 def sumar_cantidades(veces: dict[str, float]) -> str:
