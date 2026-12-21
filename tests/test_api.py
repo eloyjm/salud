@@ -734,3 +734,22 @@ def test_lo_que_se_come_en_lugar_del_plan_cuenta_en_su_momento(cliente):
                                               "cuando": "2027-01-05T18:00:00"}).json()["momento"] == "merienda"
 
     assert cliente.get("/api/menu/hoy?fecha=ayer").status_code == 400
+
+
+def test_nombre_de_plato_sin_cantidades_ni_comida(cliente):
+    for malo in ("Desayuno: leche con café", "Pasta radiatori (almuerzo)", "Yogur proteico de postre",
+                 "Tortilla francesa (2 huevos)", "3 minipizzas jamón y queso", "Picoteo: grissinis"):
+        r = cliente.post("/api/platos", json={"nombre": malo, "kcal": 1, "proteina": 1, "hidratos": 1, "grasa": 1})
+        assert r.status_code == 422, malo
+    for bueno in ("Burger 99% con queso", "Pizza 4 quesos", "Comida china de arroz tres delicias"):
+        assert _plato(cliente, bueno)["nombre"] == bueno
+
+
+def test_cambiar_plato_conserva_el_id(cliente):
+    p, otro = _plato(cliente, "Tortilla"), _plato(cliente, "Sopa")
+    cuerpo = {"nombre": "Tortilla francesa", "kcal": 180, "proteina": 12, "hidratos": 1, "grasa": 14, "tipo": "principal",
+              "porciones": [{"texto": "2 huevos", "raciones": 1}]}
+    r = cliente.put(f"/api/platos/{p['id']}", json=cuerpo)
+    assert r.status_code == 200 and r.json()["id"] == p["id"] and r.json()["nombre"] == "Tortilla francesa"
+    assert cliente.put(f"/api/platos/{otro['id']}", json=cuerpo).status_code == 409
+    assert cliente.put("/api/platos/999", json={**cuerpo, "nombre": "Nada"}).status_code == 404

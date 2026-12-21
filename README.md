@@ -84,7 +84,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   da, por el nombre o las categorías de Open Food Facts); `GET|POST /api/platos` (con `tipo`: desayuno, primero, principal, acompanamiento, postre, merienda;
   si no se da, por el nombre; y `porciones`: [{texto, raciones}], las cantidades que se
   ofrecen al apuntarlo, en su unidad; cada ingrediente con `gramos` por ración, `producto_id` y
-  `comprar`; al leerlos, `faltan`: los ingredientes que no hay en casa, para «Disponibles»: con existencias, si se ha acabado o no llega a una ración; sin ellas, si está pendiente en la compra), `DELETE /api/platos/<id>`; `GET /api/menus?semana`, `POST /api/menus`,
+  `comprar`; al leerlos, `faltan`: los ingredientes que no hay en casa, para «Disponibles»: con existencias, si se ha acabado o no llega a una ración; sin ellas, si está pendiente en la compra), `PUT|DELETE /api/platos/<id>` (PUT cambia el plato entero, nombre incluido, sin perder su id; el nombre no lleva cantidades ni la comida: «Tortilla francesa», no «Tortilla francesa (2 huevos)» ni «Yogur de postre», o da 422); `GET /api/menus?semana`, `POST /api/menus`,
   `PUT|DELETE /api/menus/<id>` (cada toma con `cantidad` e `ingredientes`: `gramos` reales por sus raciones, `unidades` si
   el producto se cuenta, como huevos o yogures; sin gramos conocidos, `cantidad_racion`);
   `GET /api/menus/comparar?semana` (cualquier día de la semana; por día: `entreno`, `objetivo`, `planeado`, `diferencia`,

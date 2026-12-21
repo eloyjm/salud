@@ -29,7 +29,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import existencias
 from .cantidades import (clave, contable, cuanto, envase_de, gramos_ingrediente, gramos_unidad, para_comprar,
@@ -181,6 +181,27 @@ class Porcion(BaseModel):
     raciones: float = Field(gt=0, le=10)                 # cuántas raciones del plato son
 
 
+# El nombre de un plato dice qué es, no cuánto ni cuándo: la cantidad va en las porciones (y las raciones del menú) y
+# la comida en el `tipo` o en el momento del menú. «Tortilla francesa (2 huevos)» con 2 raciones salía «· 4 huevos», y
+# «Yogur proteico de postre» salía igual en la comida y en la cena.
+_COMIDAS = r"desayuno|almuerzo|comida|merienda|cena|picoteo|postre|media ma[nñ]ana"
+_NOMBRE_CON_CUANDO = re.compile(rf"^\s*(?:{_COMIDAS})\b[^:]{{0,30}}:|\((?:{_COMIDAS})\)|\b(?:de|para|en el|en la) (?:{_COMIDAS})\b",
+                                re.IGNORECASE)
+_NOMBRE_CON_CUANTO = re.compile(r"^\s*\d|\(\s*\d")
+
+
+def nombre_de_plato(nombre: str) -> str:
+    """El nombre limpio, o ValueError con lo que sobra y dónde va."""
+    nombre = " ".join(nombre.split())
+    if _NOMBRE_CON_CUANDO.search(nombre):
+        raise ValueError("el nombre no lleva la comida («Desayuno:», «de postre», «(almuerzo)»): va en `tipo` y en el "
+                         "momento del menú")
+    if _NOMBRE_CON_CUANTO.search(nombre):
+        raise ValueError("el nombre no lleva cantidades («3 minipizzas», «(2 huevos)»): van en `porciones` y en las "
+                         "raciones del menú")
+    return nombre
+
+
 class Plato(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     kcal: float = Field(ge=0, le=5000)                  # por ración
@@ -192,6 +213,11 @@ class Plato(BaseModel):
     nota: str | None = Field(None, max_length=300)
     tipo: Literal["desayuno", "primero", "principal", "acompanamiento", "postre", "merienda"] | None = None
     porciones: list[Porcion] = Field([], max_length=8)   # sin ellas, «1 ración»
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre(cls, v: str) -> str:
+        return nombre_de_plato(v)
 
 
 class Toma(BaseModel):
@@ -717,6 +743,21 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                       tuple(datos.values()))
             c.commit()
             return _fila(c.execute("SELECT * FROM platos WHERE nombre = ?", (p.nombre,)).fetchone())
+
+    @r.put("/platos/{id}")
+    def cambiar_plato(id: int, p: Plato):
+        """Cambia un plato entero, nombre incluido, sin perder su id (los menús y las comidas apuntadas lo siguen)."""
+        datos = {**p.model_dump(), "tipo": p.tipo or tipo_de(p.nombre),
+                 "ingredientes": json.dumps([i.model_dump() for i in p.ingredientes], ensure_ascii=False),
+                 "porciones": json.dumps([x.model_dump() for x in p.porciones], ensure_ascii=False)}
+        with closing(bd()) as c:
+            if c.execute("SELECT 1 FROM platos WHERE nombre = ? AND id != ?", (p.nombre, id)).fetchone():
+                raise HTTPException(409, f"Ya hay otro plato que se llama «{p.nombre}»")
+            if not c.execute(f"UPDATE platos SET {', '.join(f'{k} = ?' for k in datos)} WHERE id = ?",
+                             (*datos.values(), id)).rowcount:
+                raise HTTPException(404, "Ese plato no existe")
+            c.commit()
+            return _fila(c.execute("SELECT * FROM platos WHERE id = ?", (id,)).fetchone())
 
     @r.delete("/platos/{id}")
     def borrar_plato(id: int):
