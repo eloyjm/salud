@@ -55,7 +55,7 @@ def base(cliente, reloj):
     desayuno = plato(cliente, "Desayuno", {"producto_id": jamon, "gramos": 90})
     almuerzo = plato(cliente, "Pasta", {"producto_id": pasta, "gramos": 150})
     mini = plato(cliente, "Mini pizza", {"producto_id": jamon, "gramos": 45})
-    postre = plato(cliente, "Yogur de postre", {"producto_id": yogur, "cantidad": "1 yogur"})
+    postre = plato(cliente, "Yogur natural", {"producto_id": yogur, "cantidad": "1 yogur"})
     casera = plato(cliente, "Pizza casera", {"producto_id": jamon, "gramos": 225})
     piadina = plato(cliente, "Pizza de piadina", {"producto_id": jamon, "cantidad": "medio paquete (~112 g)"})
     for g in (jamon, pasta):   # se compran por paquetes, pero estos tests cuentan en gramos

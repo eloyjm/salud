@@ -104,7 +104,7 @@ def test_lo_que_falta_si_come_fuera(cliente):
     _plato(cliente, "Pescado rebozado con patatas", 400, 40, 30, 10)                       # no le gusta el pescado
     _plato(cliente, "Burger en pan brioche", 695, 41, 50, 30,
            [{"nombre": "Pan", "gramos": 75, "producto_id": pan["id"]}])            # no queda pan
-    _plato(cliente, "Desayuno: tostadas", 420, 21, 50, 15, tipo="desayuno")       # no es hora de desayunar
+    _plato(cliente, "Tostadas con mantequilla", 420, 21, 50, 15, tipo="desayuno")       # no es hora de desayunar
     cliente.post("/api/comidas", json={"descripcion": "Desayuno", "kcal": 500, "proteina": 30, "hidratos": 60,
                                        "grasa": 15, "cuando": "2026-12-22T08:30:00"})
     r = cliente.get("/api/falta?fecha=2026-12-22&kcal=900&proteina=40&hidratos=100&grasa=35").json()
@@ -116,7 +116,7 @@ def test_lo_que_falta_si_come_fuera(cliente):
     assert 1 <= len(r["propuestas"]) <= 3
     vistas = [(x["nombre"], x["cantidad"]) for p in r["propuestas"] for x in p["opciones"]]
     nombres = {n for n, _ in vistas}
-    assert not nombres & {"Pescado rebozado con patatas", "Burger en pan brioche", "Desayuno: tostadas"}
+    assert not nombres & {"Pescado rebozado con patatas", "Burger en pan brioche", "Tostadas con mantequilla"}
     assert ("Yogur proteico", "2 yogures") not in vistas
     mejor = r["propuestas"][0]
     assert abs(mejor["queda"]["kcal"]) <= 100 and mejor["queda"]["proteina"] <= 10
