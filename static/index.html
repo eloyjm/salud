@@ -197,6 +197,8 @@
   .existencias label { display: block; font-size: 12.5px; color: var(--suave); margin-top: 10px; }
   .existencias .formu { align-items: end; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .existencias label .campo { min-width: 0; margin-top: 4px; background: var(--fondo); }
+  .existencias .acopio { font-size: 12.5px; color: var(--suave); margin-top: 10px; }
+  .existencias .acopio .rapidas { margin: 4px 0 0; }
   .paso { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; margin-top: 4px; }
   .paso button { border: 1px solid var(--linea); border-radius: 12px; background: var(--fondo); color: var(--texto); font-size: 20px; cursor: pointer; }
   .paso .campo { margin: 0 !important; }
@@ -786,7 +788,7 @@ function hojaProducto(p) {
   let gramos = opciones[0].g;
   abrirHoja(`<button class="tres-puntos" id="mas-prod" aria-label="Más opciones">⋯</button><div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="">`
       : CATS[p.categoria || "otros"][1]}</div><div><h2>${esc(p.nombre)}</h2><p>${[p.marca, CATS[p.categoria || "otros"][0]].filter(Boolean).map(esc).join(" · ")}</p>
-      <p>🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}</p>
+      <p>🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}${p.acopio_ciclos > 1 ? ` · acopio: ${p.acopio_ciclos} viajes` : ""}</p>
       ${p.racion || p.racion_g ? `<p>Ración: ${esc(racionTxt(p))}</p>` : ""}</div></div>
     <div class="acciones-prod" id="acciones-prod" hidden>
       <button id="buscar-foto"><span>🔎</span>${p.foto ? "Cambiar foto (buscar en internet)" : "Buscar foto en internet"}</button>
@@ -805,6 +807,8 @@ function hojaProducto(p) {
           [p.unidad_peso, p.unidad_peso === "ml" ? "En ml" : "En gramos"]].map(([u, t]) => `<button type="button" data-u="${u}" class="${p.unidad === u ? "activo" : ""}">${t}</button>`).join("")}</div>` : ""}
         <label>Existencias<div class="paso"><button type="button" data-paso="-1" aria-label="Quitar">−</button><div class="campo"><input id="st-quedan" type="number" inputmode="decimal"
           min="0" step="any" value="${p.existencias ?? ""}" placeholder="Cantidad"><span>${nombreUnidad(p)}</span></div><button type="button" data-paso="1" aria-label="Añadir">+</button></div></label>
+        <div class="acopio">Se compra para<div class="rapidas" id="st-acopio">${[1, 2, 3].map((k) => `<button type="button" data-k="${k}" class="${(p.acopio_ciclos || 1) === k ? "activo" : ""}">${
+          k === 1 ? "1 viaje" : `${k} viajes`}</button>`).join("")}</div></div>
         <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${nombreUnidad(p)}</span></div></label></div>
         <div class="formu"><button type="button" class="boton suave" id="st-acabado">Se ha acabado</button><button class="boton">Guardar</button></div>
       </form>
@@ -847,6 +851,8 @@ function hojaProducto(p) {
     guardarStock(q !== "" && +q !== p.existencias ? +q : null, { consumo_extra_semanal: +$("st-extra").value || 0 });
   };
   $("st-acabado").onclick = () => guardarStock(0);
+  // Acopio: por defecto se compra hasta el viaje siguiente; solo lo marcado, para más (la despensa no es ilimitada)
+  $("st-acopio").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && +b.dataset.k !== p.acopio_ciclos) guardarStock(null, { acopio_ciclos: +b.dataset.k }); };
   if ($("st-unidad")) $("st-unidad").onclick = (e) => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u !== p.unidad) guardarStock(null, { unidad: b.dataset.u }); };
   if ($("st-cesta")) $("st-cesta").onclick = async () => {
     if (!await aLaCesta(p.id)) return;

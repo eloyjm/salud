@@ -23,8 +23,9 @@
   nada aprieta antes, por costumbre (`CADENCIA` desde la última compra allí; sin compras, desde hoy). Lo que se puede
   comprar en varios (`supermercado` preferido + `alternativos`, o «donde sea») va al primer viaje que llegue a tiempo
   (si empatan, al preferido); si ninguno llega, aprieta el de su preferido (o el más cercano). En cada viaje se lleva lo
-  que no aguanta hasta el siguiente (fecha + cadencia), para cubrir hasta ese siguiente: el doble si es de acopio y como
-  mucho su vida útil si es perecedero. La agenda no cuenta: valen todos los días salvo domingos y `CERRADO`.
+  que no aguanta hasta el siguiente (fecha + cadencia), para cubrir hasta ese siguiente (un ciclo: la cadencia de su
+  súper; el Mas, 14 días), y como mucho su vida útil. Solo lo marcado de acopio (`acopio_ciclos`, 1 por defecto: la
+  despensa no es ilimitada) se compra para más ciclos. La agenda no cuenta: valen todos los días salvo domingos y `CERRADO`.
 """
 import json
 import math
@@ -43,7 +44,7 @@ PRIMERA = "primera compra"   # existencias_motivo de lo que empezó sin datos, c
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
           "envase_palabra", "existencias_g", "supermercado", "alternativos", "en_cesta", "consumo_extra_semanal",
-          "ajuste", "envase", "envase_g", "vida_util_dias", "vida_util",
+          "ajuste", "envase", "envase_g", "vida_util_dias", "vida_util", "acopio_ciclos",
           "ultima_actualizacion", "existencias_motivo", "cesta_auto")
 
 # --- viajes al súper (ver «Viajes» abajo) ---
@@ -51,11 +52,11 @@ FISICOS = ("Dia", "Mercadona", "Mas")   # a los que se va; lo «donde sea» se c
 CADENCIA = {"Dia": 7, "Mercadona": 7, "Mas": 14, "HSN": None}   # días entre viajes por costumbre (perfil: cadencia_compra)
 ENVIO = {"HSN": 3}   # los online: días de envío, que se piden de antes (perfil: envio_dias)
 HORIZONTE = 14       # lo que mira el plan: un pedido sin costumbre (HSN) que no hace falta en estos días no sale
-# Días que aguanta un producto una vez comprado, si no tiene los suyos (`vida_util_dias`). Desde ACOPIO días es «de
-# acopio»: se compra para dos viajes; por debajo, perecedero: se compra como mucho para su vida útil y se va un día antes
+# Días que aguanta un producto una vez comprado, si no tiene los suyos (`vida_util_dias`); nunca se compra para más.
+# Por debajo de PERECEDERO días es perecedero: se va un día antes de que se acabe
 VIDA_UTIL = {"fruta_verdura": 7, "lacteos": 7, "proteina": 7, "otros": 7, "cereales": 60, "salsas": 180,
              "snacks": 90, "bebidas": 90}
-ACOPIO = 30
+PERECEDERO = 30
 CERRADO = {"01-01", "01-06", "05-01", "08-15", "10-12", "11-01", "12-06", "12-08", "12-25"}   # festivos nacionales
 CIERRA_ANTES = {"12-24", "12-31"}
 DIAS_SEMANA = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
@@ -177,17 +178,13 @@ def poner_al_dia(c, ahora: datetime) -> dict[int, dict]:
 
 # --- viajes ------------------------------------------------------------------------------------------------------
 def migrar(c) -> None:
-    """Vida útil y súper alternativos de los productos (2026-12-22): las columnas y, en la BD de Eloy, lo decidido en el
-    encargo 45 (panecillos en Dia o Mercadona; nueces en Mercadona o Dia; la whey, de acopio). Se borra desplegado."""
+    """Acopio por producto (2026-12-22, encargo 47): la columna, 1 para todo y, en la BD de Eloy, 2 para la passata.
+    Se borra desplegado."""
     columnas = {f["name"] for f in c.execute("PRAGMA table_info(productos)")}
-    if "vida_util_dias" in columnas:
+    if "acopio_ciclos" in columnas:
         return
-    c.execute("ALTER TABLE productos ADD COLUMN vida_util_dias INTEGER")
-    c.execute("ALTER TABLE productos ADD COLUMN alternativos TEXT")
-    c.execute("UPDATE productos SET alternativos = '[\"Mercadona\"]' WHERE id = 25 AND nombre = 'Panecillos'")
-    c.execute("UPDATE productos SET supermercado = 'Mercadona', alternativos = '[\"Dia\"]' "
-              "WHERE id = 26 AND nombre LIKE 'Nueces%' AND supermercado IS NULL")
-    c.execute("UPDATE productos SET vida_util_dias = 365 WHERE id = 14 AND nombre LIKE 'Whey%'")
+    c.execute("ALTER TABLE productos ADD COLUMN acopio_ciclos INTEGER NOT NULL DEFAULT 1")
+    c.execute("UPDATE productos SET acopio_ciclos = 2 WHERE id = 7 AND nombre LIKE '%passata%'")
     c.commit()
 
 
@@ -205,8 +202,8 @@ def vida_util(p: dict) -> int:
     return p.get("vida_util_dias") or VIDA_UTIL.get(p["categoria"], 7)
 
 
-def de_acopio(p: dict) -> bool:
-    return vida_util(p) >= ACOPIO
+def perecedero(p: dict) -> bool:
+    return vida_util(p) < PERECEDERO
 
 
 def _pascua(año: int) -> date:
@@ -257,7 +254,7 @@ def _planificar(c, ahora: datetime, productos: dict[int, dict], vistas: dict[int
     supers = [*FISICOS, *(s for s in cadencia if s not in FISICOS)]
 
     def margen(p: dict, s: str) -> int:
-        return (0 if de_acopio(p) else 1) + envio.get(s, 0)
+        return (1 if perecedero(p) else 0) + envio.get(s, 0)
 
     def limite(p: dict, s: str) -> date | None:
         """El último día en que comprarlo en `s` llega a tiempo."""
@@ -344,15 +341,15 @@ def _gasto_hasta(c, ahora: datetime, productos: dict[int, dict], dias: dict[int,
 
 
 def _necesidades(c, ahora: datetime, productos: dict[int, dict], viajes: dict[str, dict]) -> dict[int, float]:
-    """Gramos que hay que tener de cada producto: lo que se gasta hasta el viaje siguiente al próximo de su súper (dos
-    viajes si es de acopio; como mucho su vida útil después del viaje si es perecedero)."""
+    """Gramos que hay que tener de cada producto: lo que se gasta hasta el viaje siguiente al próximo de su súper (un
+    ciclo; `acopio_ciclos` si está marcado de acopio), y como mucho su vida útil después del viaje."""
     hoy, dias = ahora.date(), {}
     for v in viajes.values():
         hasta = ((v["fecha"] or hoy) - hoy).days
         ciclo = ((v["siguiente"] - v["fecha"]).days if v["fecha"] else HORIZONTE)
         for i in v["productos"]:
             p = productos[i]
-            dias[i] = hasta + (2 * ciclo if de_acopio(p) else min(ciclo, vida_util(p)))
+            dias[i] = hasta + min(p["acopio_ciclos"] * ciclo, vida_util(p))
     return _gasto_hasta(c, ahora, productos, dias)
 
 
@@ -432,7 +429,7 @@ def plan_viajes(c, ahora: datetime) -> list[dict]:
         return {"producto_id": i, "nombre": p["nombre"], "cantidad": _a_comprar(p, necesita[i]),
                 "estado": v["estado"], "dias_restantes": dias, "en_cesta": v["en_cesta"],
                 "se_acaba": fecha(hoy + timedelta(days=math.floor(dias))) if dias is not None else None,
-                "de_acopio": de_acopio(p), "movil": len(supers_de(p)) > 1}
+                "acopio_ciclos": p["acopio_ciclos"], "movil": len(supers_de(p)) > 1}
     return [{"supermercado": v["supermercado"], "fecha": fecha(v["fecha"]),
              "cuando": fecha_corta(v["fecha"], hoy) if v["fecha"] else None,
              "dias": (v["fecha"] - hoy).days if v["fecha"] else None, "online": v["online"], "por": v["por"],
@@ -473,8 +470,8 @@ def poner(c, ahora: datetime, id: int, existencias: float | None, delta: float |
 
 
 def configurar(c, ahora: datetime, id: int, cambios: dict) -> dict:
-    """supermercado, alternativos, unidad, consumo_extra_semanal (en la unidad del producto), ajuste y vida_util_dias:
-    lo que se mande.
+    """supermercado, alternativos, unidad, consumo_extra_semanal (en la unidad del producto), ajuste, vida_util_dias y
+    acopio_ciclos: lo que se mande.
     Lo gastado hasta ahora se descuenta antes, con los valores de antes."""
     p = poner_al_dia(c, ahora).get(id)
     if not p:

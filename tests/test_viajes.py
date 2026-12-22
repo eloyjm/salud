@@ -1,6 +1,5 @@
 """Viajes al súper: cuándo ir a cada uno y qué llevar (docs/estudio-viajes-compra.md, pasos 1-4)."""
 import importlib
-import json
 import sqlite3
 from datetime import datetime
 
@@ -77,15 +76,41 @@ def test_alternativos_al_primero_que_llega_y_si_empatan_al_preferido(cliente, re
     assert "Panecillos" in lleva(p["Mercadona"]) and p["Dia"]["fecha"] == "2026-12-21"
 
 
-def test_el_mas_cada_14_dias_y_lo_de_acopio_para_dos_viajes(cliente, reloj):
+def test_el_mas_cada_14_dias_cubre_su_ciclo_sin_acopio(cliente, reloj):
     passata = producto(cliente, "Passata", envase="botella de 690 g", envase_g=690, supermercado="Mas")
-    assert cliente.get("/api/productos").json()[0]["vida_util"] == 180   # salsas
+    p = cliente.get("/api/productos").json()[0]
+    assert (p["vida_util"], p["acopio_ciclos"]) == (180, 1)   # salsas; aunque dure, no es de acopio si no se marca
     cliente.patch(f"/api/productos/{passata}", json={"consumo_extra_semanal": 1})
     quedan(cliente, passata, 3)   # 21 días: no aguanta hasta el viaje siguiente (14 + 14)
     m = plan(cliente)["Mas"]
     assert (m["fecha"], m["por"]) == ("2026-12-28", "costumbre")
-    # de acopio: hasta dos viajes después del de dentro de 14 días = 42 días, 6 botellas
+    # hasta el viaje siguiente al de dentro de 14 días: 28 días (sus dos semanas), 4 botellas
+    assert lleva(m) == {"Passata": "1 × botella de 690 g · necesitas ~2,8 kg, tienes ~2,1 kg"}
+    assert m["llevar"][0]["acopio_ciclos"] == 1
+
+
+def test_lo_marcado_de_acopio_para_mas_viajes(cliente, reloj):
+    passata = producto(cliente, "Passata", envase="botella de 690 g", envase_g=690, supermercado="Mas")
+    r = cliente.patch(f"/api/productos/{passata}", json={"consumo_extra_semanal": 1, "acopio_ciclos": 2}).json()
+    assert r["acopio_ciclos"] == 2
+    quedan(cliente, passata, 3)
+    m = plan(cliente)["Mas"]   # dos ciclos después del viaje de dentro de 14 días = 42 días, 6 botellas
     assert lleva(m) == {"Passata": "3 × botella de 690 g · necesitas ~4,1 kg, tienes ~2,1 kg"}
+    assert m["llevar"][0]["acopio_ciclos"] == 2
+    # cambiar el producto entero (lo que hace Jarvis) sin mandar acopio_ciclos lo conserva; mandándolo, lo cambia
+    cuerpo = {"nombre": "Passata", "kcal": 100, "proteina": 10, "hidratos": 5, "grasa": 2, "envase": "botella de 690 g",
+              "envase_g": 690}
+    assert cliente.put(f"/api/productos/{passata}", json=cuerpo).json()["acopio_ciclos"] == 2
+    assert cliente.put(f"/api/productos/{passata}", json={**cuerpo, "acopio_ciclos": 1}).json()["acopio_ciclos"] == 1
+    assert cliente.patch(f"/api/productos/{passata}", json={"acopio_ciclos": 0}).status_code == 422
+    assert cliente.patch(f"/api/productos/{passata}", json={"acopio_ciclos": 4}).status_code == 422
+
+
+def test_el_acopio_como_mucho_su_vida_util(cliente, reloj):
+    i = leche(cliente, 2)   # jueves 17: 3 días + 7 de ciclo
+    cliente.patch(f"/api/productos/{i}", json={"acopio_ciclos": 3, "vida_util_dias": 10})
+    # 3 ciclos serían 21 días después del viaje; la leche aguanta 10: 13 días, 6,5 l
+    assert lleva(plan(cliente)["Mercadona"]) == {"Leche": "5 × brick de 1 l · necesitas ~6,5 l, tienes ~2 l"}
 
 
 def test_lo_perecedero_como_mucho_su_vida_util(cliente, reloj):
@@ -102,7 +127,7 @@ def test_hsn_se_pide_con_los_dias_de_envio(cliente, reloj):
     quedan(cliente, whey, .3)   # 10 días; 3 de envío → pedirlo el lunes 21 (los domingos también vale)
     h = plan(cliente)["HSN"]
     assert (h["fecha"], h["online"], h["motivo"]) == ("2026-12-21", True, "se acaba Whey jue 24 (envío ~3 días)")
-    assert lleva(h) == {"Whey": "1 × bolsa de 1 kg · necesitas ~1,1 kg, tienes ~300 g"}   # 7 + 2 × 14 días
+    assert lleva(h) == {"Whey": "1 × bolsa de 1 kg · necesitas ~630 g, tienes ~300 g"}   # 7 + 14 días, sin acopio
 
 
 def test_la_ultima_compra_marca_la_costumbre(cliente, reloj):
@@ -140,16 +165,16 @@ def test_vida_util_por_categoria(cliente, reloj):
 
 
 def test_migracion(tmp_path, monkeypatch):
-    """Una BD de antes (sin vida útil ni alternativos) con los productos de Eloy."""
+    """Una BD de antes (sin acopio_ciclos) con los productos de Eloy: solo la passata queda de acopio."""
     c = sqlite3.connect(tmp_path / "salud.db")
     c.execute("CREATE TABLE productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, marca TEXT, codigo TEXT UNIQUE, "
               "kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, azucares REAL, "
               "fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT, categoria TEXT, "
               "foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT, existencias_g REAL, unidad TEXT, "
               "consumo_extra_g REAL NOT NULL DEFAULT 0, ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, "
-              "existencias_motivo TEXT, cesta_auto TEXT)")
-    for i, nombre, s in ((14, "Whey Protein Isolate sin sabor", "HSN"), (25, "Panecillos", "Dia"),
-                         (26, "Nueces peladas", None), (27, "Pan", "Dia")):
+              "existencias_motivo TEXT, cesta_auto TEXT, vida_util_dias INTEGER, alternativos TEXT)")
+    for i, nombre, s in ((7, "Puré de tomate (passata)", "Mas"), (9, "Caldo de pollo", "Mercadona"),
+                         (11, "Estrellitas (pasta para sopa)", "Mas"), (14, "Whey Protein Isolate sin sabor", "HSN")):
         c.execute("INSERT INTO productos (id, nombre, kcal, proteina, hidratos, grasa, fuente, supermercado, categoria) "
                   "VALUES (?, ?, 1, 1, 1, 1, 'etiqueta', ?, 'otros')", (i, nombre, s))
     c.commit()
@@ -157,8 +182,6 @@ def test_migracion(tmp_path, monkeypatch):
     monkeypatch.setenv("SALUD_DATOS", str(tmp_path))
     import app.main
     importlib.reload(app.main)
+    importlib.reload(app.main)   # repetible: la segunda vez no toca nada
     c = sqlite3.connect(tmp_path / "salud.db")
-    filas = {f[0]: f[1:] for f in c.execute("SELECT id, supermercado, alternativos, vida_util_dias FROM productos")}
-    assert filas == {14: ("HSN", None, 365), 25: ("Dia", '["Mercadona"]', None), 26: ("Mercadona", '["Dia"]', None),
-                     27: ("Dia", None, None)}
-    assert json.loads(filas[25][1]) == ["Mercadona"]
+    assert dict(c.execute("SELECT id, acopio_ciclos FROM productos")) == {7: 2, 9: 1, 11: 1, 14: 1}

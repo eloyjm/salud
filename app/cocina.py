@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
     existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0,
     ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT, cesta_auto TEXT,
-    vida_util_dias INTEGER, alternativos TEXT);
+    vida_util_dias INTEGER, alternativos TEXT, acopio_ciclos INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -153,14 +153,16 @@ class Producto(BaseModel):
     envase: str | None = Field(None, max_length=60)        # cómo se compra: «paquete de 225 g», «pack de 4», «1 l»
     envase_g: float | None = Field(None, gt=0, le=50000)   # cuánto trae (g o ml), para la lista de la compra
     supermercado: Supermercado | None = None   # dónde se compra; si no se manda al cambiarlo, se conserva
+    acopio_ciclos: int | None = Field(None, ge=1, le=3)   # para cuántos viajes se compra (sin él: 1, o se conserva)
 
 
 class AjustesProducto(BaseModel):
     """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea», unidad null, la que le toque, y
-    vida_util_dias null, la de su categoría."""
+    vida_util_dias null, la de su categoría. acopio_ciclos: para cuántos viajes se compra (1, hasta el siguiente)."""
     supermercado: Supermercado | None = None
     alternativos: list[Supermercado] | None = Field(None, max_length=3)   # otros súper donde se puede comprar
     vida_util_dias: int | None = Field(None, ge=1, le=3650)   # lo que aguanta comprado (sin él, por la categoría)
+    acopio_ciclos: int = Field(1, ge=1, le=3)   # para cuántos viajes se compra: 1, hasta el siguiente; más, acopio
     unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
     ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado
@@ -534,6 +536,13 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
         return Response(status_code=204)
 
     # --- despensa --------------------------------------------------------------------------------------------------
+    def _campos(p: Producto) -> dict:
+        """Las columnas de un producto mandado entero; sin acopio_ciclos, el de la tabla (1, o el que ya tenía)."""
+        campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
+        if campos["acopio_ciclos"] is None:
+            del campos["acopio_ciclos"]
+        return campos
+
     @r.get("/productos")
     def buscar_productos(q: str | None = None):
         with closing(bd()) as c:
@@ -551,7 +560,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                 previo = c.execute("SELECT id FROM productos WHERE codigo = ?", (p.codigo,)).fetchone()
                 if previo:   # el mismo código de barras: se actualiza
                     return cambiar_producto(previo["id"], p)
-            campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
+            campos = _campos(p)
             cur = c.execute(f"INSERT INTO productos ({', '.join(campos)}) VALUES ({', '.join('?' * len(campos))})",
                             tuple(campos.values()))
             c.commit()
@@ -561,7 +570,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     @r.put("/productos/{id}")
     def cambiar_producto(id: int, p: Producto):
-        campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
+        campos = _campos(p)
         if "supermercado" not in p.model_fields_set:   # p. ej. al volver a leer la etiqueta
             del campos["supermercado"]
         with closing(bd()) as c:

@@ -33,6 +33,9 @@ por `ajuste`), `dias_restantes`, `estado`, `supermercado` (Dia, Mercadona, Mas, 
   viaje»).
 - **Acopio (no perecederos: pasta, passata, caldo, whey):** si se va igualmente, cubrir 2 ciclos (o hasta un tope de
   envases), para que no sean ellos los que fuercen un viaje. Así el Mas solo se visita cada 2 semanas.
+  *Cambiado el 2026-12-22 (encargo 47):* ×2 por defecto pedía el doble de todo lo que dura (13 mini tortillas, 2,2 kg de
+  pasta) y la despensa de Eloy no da para eso. Ahora cada producto cubre un ciclo (el Mas ya son 14 días por su
+  cadencia) y solo lo marcado (`acopio_ciclos`, hoy la passata) se compra para más.
 - **Perecederos (leche, yogur, fruta, jamón, huevos):** se compra como mucho lo que se gasta en `vida_util(p)` días,
   aunque eso obligue a volver antes. Son los que en la práctica marcan el ritmo semanal de Dia y Mercadona.
 - **Productos móviles** («donde sea» o con varios súper posibles): no fijan fecha; se cuelgan del primer viaje

@@ -72,9 +72,12 @@ Regla voraz del estudio `docs/estudio-viajes-compra.md` (pasos 1-4), calculada a
   nueces, Mercadona o Dia); lo «donde sea» vale en Dia, Mercadona o Mas. Van al primer viaje que llegue a tiempo (si
   empatan, al preferido); si ninguno llega, adelantan el de su preferido (o el más cercano).
 - **Qué y cuánto**: en cada viaje va lo que no aguanta hasta el siguiente (fecha + cadencia) y lo agotado; la cantidad
-  cubre hasta ese siguiente viaje (el doble si es de acopio; como mucho su vida útil si es perecedero). `vida_util_dias`
-  por producto o, sin él, por categoría (fruta_verdura, lacteos, proteina y otros 7; cereales 60; snacks y bebidas 90;
-  salsas 180); desde 30 días es de acopio. Es la misma cuenta que la lista de la compra.
+  cubre hasta ese siguiente viaje y nada más (un ciclo: la cadencia de su súper; en el Mas, 14 días), aunque dure
+  mucho: la despensa no es ilimitada. **Acopio** solo si se marca por producto: `acopio_ciclos` (1 por defecto; 2 o 3:
+  para tantos viajes), en la hoja del producto («Se compra para») o con el `PATCH`/`PUT` del producto (Jarvis, en
+  `despensa` → `producto`); hoy, la passata (2). Nunca más de su vida útil: `vida_util_dias` por producto o, sin él,
+  por categoría (fruta_verdura, lacteos, proteina y otros 7; cereales 60; snacks y bebidas 90; salsas 180); por debajo
+  de 30 días es perecedero (se va un día antes de que se acabe). Es la misma cuenta que la lista de la compra.
 - En la app, la pestaña Compra tiene una línea por súper encima de la lista (y la fecha junto a cada súper de la lista).
 
 ## Cómo está hecho
@@ -122,7 +125,8 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes` (null sin consumo), `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.
   `PUT /api/productos/<id>/existencias` ({existencias} o {delta}, y `motivo`); `PATCH /api/productos/<id>` (`unidad`,
   `consumo_extra_semanal`, `ajuste`, `supermercado`, `alternativos` (lista de súper), `vida_util_dias` (null: la de su
-  categoría; cada producto lleva también `vida_util`, la que vale)); `POST /api/productos/<id>/cesta` (lo que falta
+  categoría; cada producto lleva también `vida_util`, la que vale), `acopio_ciclos` (1-3: para cuántos viajes se compra;
+  el `PUT` sin él lo conserva)); `POST /api/productos/<id>/cesta` (lo que falta
   hasta su viaje siguiente, en envases; si ya está pendiente, ese artículo con `ya_estaba`). `PATCH /api/compra/<id>` con `hecho` suma lo comprado
   (`cantidad_comprada` o lo que diga la cantidad) y al desmarcarlo lo resta; `sumado` dice cuánto y
   `despensa`, qué ha pasado: `sumado`, `iniciado` (no había datos: las existencias empiezan con lo comprado), `restado`,
@@ -133,7 +137,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   «mañana», «jue 24»), `dias` (desde hoy), `online`, `por` (`se_acaba` o `costumbre`), `adelantado` (antes de lo que
   tocaba por costumbre), `motivo` («se acaba Leche vie 25; jue 24 cierra»), `nota` («horario reducido» o null),
   `costumbre` y `siguiente` (fechas), `llevar` [{`producto_id`, `nombre`, `cantidad` (como en la lista), `estado`,
-  `dias_restantes`, `se_acaba`, `en_cesta`, `de_acopio`, `movil`}], `revisar` [{`producto_id`, `nombre`}] (sin
+  `dias_restantes`, `se_acaba`, `en_cesta`, `acopio_ciclos`, `movil`}], `revisar` [{`producto_id`, `nombre`}] (sin
   existencias: «revisa si queda») y `apuntados` [{`id`, `articulo`, `cantidad`}] (lo pendiente de la lista de ese súper
   que no es de `llevar`; lo «donde sea», en el primer viaje). Para saber si un viaje se ha adelantado, se compara su
   `fecha` con la de la lectura anterior.
