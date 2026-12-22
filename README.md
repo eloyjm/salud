@@ -50,7 +50,14 @@ el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y si
 Hasta que no se indica cuánto queda de un producto o se compra, está «sin datos». A cero está «agotado», lo gaste el menú o no.
 Con existencias y sin consumo está «ok», sin días: `consumo_extra_semanal` permite calcularlos.
 Cuando quedan 3 días o menos (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
-Al pasar un menú a la compra se restan: solo se compra lo que falta (y lo que está «sin datos», entero).
+Lo que hay que comprar de un producto con existencias se calcula siempre igual: lo que gastan el menú y el consumo extra
+en los próximos 7 días menos lo que hay, redondeado a envases («2 × pack de 4 · necesitas 11 yogures, tienes 6 yogures»).
+Así lo añaden la cesta y el menú, y así se rehace la cantidad de cada artículo pendiente con producto cada vez que se lee
+la lista (a mano o no): cambia al consumir, al cambiar el menú o el consumo extra. Si lo que hay ya llega, el artículo se
+queda como «ya no hace falta · …» (`hace_falta: false`, atenuado en la app); no se borra. Lo comprado no se toca, y lo
+que está «sin datos», sin producto o sin consumo se queda con la cantidad que tenga.
+Al pasar un menú a la compra lo que no se gasta en esos 7 días (un menú más lejano) cuenta con toda su semana, y lo
+«sin datos», entero.
 
 ## Cómo está hecho
 
@@ -88,8 +95,8 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `PUT|DELETE /api/menus/<id>` (cada toma con `cantidad` e `ingredientes`: `gramos` reales por sus raciones, `unidades` si
   el producto se cuenta, como huevos o yogures; sin gramos conocidos, `cantidad_racion`);
   `GET /api/menus/comparar?semana` (cualquier día de la semana; por día: `entreno`, `objetivo`, `planeado`, `diferencia`,
-  `ajuste`, `comido`, `tomas`; y el `total` de la semana); `GET|POST /api/compra`, `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
-  `POST /api/compra/desde-menu/<id>` (suma gramos por producto, resta las existencias al día y redondea lo que falta a envases: «1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg»; hereda el supermercado del producto; lo que ya hay de sobra no se añade y sale en `cubiertos` con cuánto hace falta y cuánto hay; lo que no tiene existencias se compra entero y sale en `sin_datos`; lo ya pendiente no se toca, `ya_estaban`); `GET|POST /api/probados` (con valoración pasa a gustos)
+  `ajuste`, `comido`, `tomas`; y el `total` de la semana); `GET|POST /api/compra` (al leerla, la cantidad de lo pendiente con existencias se rehace; `hace_falta`), `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
+  `POST /api/compra/desde-menu/<id>` (por producto, lo que falta como en la cesta —7 días menos las existencias, ver «Las existencias»— o, si no se gasta en esos días, los gramos de la semana del menú, redondeado a envases: «1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg»; hereda el supermercado del producto; lo que ya hay de sobra no se añade y sale en `cubiertos` con cuánto hace falta y cuánto hay; lo que no tiene existencias se compra entero y sale en `sin_datos`; lo ya pendiente no se toca, `ya_estaban`); `GET|POST /api/probados` (con valoración pasa a gustos)
 - Existencias (en la `unidad` del producto: g, ml o ud): `GET /api/despensa/existencias` (lo que antes se acaba, primero) y
   `GET /api/despensa/alertas` (solo `poco` y `agotado`); cada producto, también en `GET /api/productos`, con `existencias`,
   `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes` (null sin consumo), `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.

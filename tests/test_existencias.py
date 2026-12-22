@@ -166,12 +166,13 @@ def test_alertas_y_cesta(cliente, base):
     # quedan = 1174 g → 6 paquetes
     compra = {a["producto_id"]: a for a in cliente.get("/api/compra").json()}
     a = compra[base["jamon"]]
-    assert a["cantidad"] == "6 × paquete de 225 g · necesitas 79 lonchas"
+    assert a["cantidad"] == "6 × paquete de 225 g · necesitas 105 lonchas, tienes 27 lonchas" and a["hace_falta"]
     assert (a["articulo"], a["supermercado"], a["origen"]) == ("Jamón cocido extra", "Dia", "despensa")
     assert set(compra) == {base["jamon"], base["pasta"]} and all(p["en_cesta"] and p["cesta_auto"] for p in alertas)
     otra = cliente.post(f"/api/productos/{base['jamon']}/cesta").json()       # a mano: ya estaba
     assert otra["ya_estaba"] and otra["id"] == a["id"]
-    assert cliente.post(f"/api/productos/{base['yogur']}/cesta").json()["cantidad"] == "1 × pack de 4"   # hay de sobra
+    y = cliente.post(f"/api/productos/{base['yogur']}/cesta").json()       # a mano y hay de sobra: se dice
+    assert (y["cantidad"], y["hace_falta"]) == ("ya no hace falta · necesitas 11 yogures, tienes 100 yogures", False)
     assert cliente.post("/api/productos/99/cesta").status_code == 404
 
 
@@ -191,10 +192,12 @@ def test_comprar_suma_y_desmarcar_resta(cliente, base):
     a = cliente.post("/api/compra", json={"articulo": "Jamón cocido extra (Dia)",
                                           "cantidad": "4 × pack de 450 g (8 tarrinas de 225 g)"}).json()
     ruta = f"/api/compra/{a['id']}"
-    assert (a["sumado"], a["unidad"]) == (None, "g")
-    assert cliente.patch(ruta, json={"hecho": True}).json()["sumado"] == 1800
+    # con existencias, la cantidad escrita se cambia por la calculada: 1574 g de la semana − 100 → 7 paquetes
+    assert (a["cantidad"], a["sumado"], a["unidad"]) == (
+        "7 × paquete de 225 g · necesitas 105 lonchas, tienes 7 lonchas", None, "g")
+    assert cliente.patch(ruta, json={"hecho": True}).json()["sumado"] == 1575
     cliente.patch(ruta, json={"hecho": True})                                 # marcarlo dos veces no suma dos
-    assert ver(cliente, base["jamon"])["existencias"] == 1900
+    assert ver(cliente, base["jamon"])["existencias"] == 1675
     assert cliente.patch(ruta, json={"cantidad_comprada": 900}).json()["sumado"] == 900   # corregido
     assert ver(cliente, base["jamon"])["existencias"] == 1000
     cliente.patch(ruta, json={"hecho": False})
@@ -318,3 +321,51 @@ def test_pasa_a_la_compra_con_3_dias(cliente, reloj):
     assert quedan(cliente, m, 6)["estado"] == "poco"
     [a] = cliente.get("/api/compra").json()
     assert a["producto_id"] == m and a["cantidad"].startswith("8 ")              # 14 para 7 días − 6
+
+
+def test_la_compra_se_rehace_al_leerla(cliente, reloj):
+    """La cantidad de cada artículo con producto y existencias es lo que gastan el menú y el extra en 7 días menos lo
+    que hay, en envases, cada vez que se lee: cambia al consumir, al cambiar el menú y al ajustar el consumo."""
+    huevos = producto(cliente, "Huevos", racion_g=60, racion="1 huevo", envase="media docena", envase_g=360)
+    yogur = producto(cliente, "Yogur +Proteínas", racion_g=125, racion="1 yogur", envase="pack de 4", envase_g=500)
+    sin = producto(cliente, "Nueces", racion_g=30, racion="1 puñado (30 g)")             # sin existencias
+    tortilla = plato(cliente, "Tortilla", {"producto_id": huevos, "cantidad": "2 huevos"},
+                     {"producto_id": yogur, "cantidad": "1 yogur"}, {"producto_id": sin, "gramos": 30})
+    dias = [[("desayuno", tortilla, 1)]] * 7
+    m = menu(cliente, dias)                                                     # solo esta semana, sin plantilla
+    quedan(cliente, huevos, 8)                                                  # 4 días: aún no va sola a la compra
+    quedan(cliente, yogur, 6)
+    # Pasar el menú a la compra da lo mismo que luego enseña la lista: 14 huevos con 8 → 1 media docena
+    r = {a["articulo"]: a["cantidad"] for a in cliente.post(f"/api/compra/desde-menu/{m}").json()["anadidos"]}
+    assert r["Huevos"] == "1 × media docena · necesitas 14 huevos, tienes 8 huevos"
+    assert r["Nueces"] == "~210 g"                                              # sin existencias: como siempre
+    cliente.post("/api/compra", json={"articulo": "Patatas", "cantidad": "2 kg"})
+    a_mano = cliente.post("/api/compra", json={"articulo": "Yogur +Proteínas",
+                                               "cantidad": "2 × pack de 4 (el menú gasta 11 y hay 6)"}).json()["id"]
+
+    def lista():
+        return {a["articulo"]: (a["cantidad"], a["hace_falta"]) for a in cliente.get("/api/compra").json()}
+    assert lista() == {"Huevos": ("1 × media docena · necesitas 14 huevos, tienes 8 huevos", True),
+                       "Yogur +Proteínas": ("1 × pack de 4 · necesitas 7 yogures, tienes 6 yogures", True),
+                       "Nueces": ("~210 g", True), "Patatas": ("2 kg", True)}
+    # El jueves se han comido 6 huevos y 3 yogures; quedan 4 días de menú: 8 huevos con 2, 4 yogures con 3
+    reloj(LUNES + timedelta(days=3))
+    assert lista()["Huevos"] == ("1 × media docena · necesitas 8 huevos, tienes 2 huevos", True)
+    assert lista()["Yogur +Proteínas"] == ("1 × pack de 4 · necesitas 4 yogures, tienes 3 yogures", True)
+    # El sábado, con 6 huevos contados, los 2 días que quedan ya están cubiertos: la línea se queda, avisando
+    reloj(LUNES + timedelta(days=5))
+    quedan(cliente, huevos, 6)
+    assert lista()["Huevos"] == ("ya no hace falta · necesitas 4 huevos, tienes 6 huevos", False)
+    # Si el menú pide más, vuelve a hacer falta: 3 tortillas el sábado y el domingo son 12 huevos
+    cliente.put(f"/api/menus/{m}", json={"nombre": "Menú", "semana": "2026-12-14", "dias": [
+        [{"momento": "desayuno", "plato_id": tortilla, "raciones": 3}]] * 7})
+    assert lista()["Huevos"] == ("1 × media docena · necesitas 12 huevos, tienes 6 huevos", True)
+    # y el consumo fuera del menú también cuenta: 7 a la semana → 19 con 6 → 3 medias docenas (13 / 6 = 2,2)
+    cliente.patch(f"/api/productos/{huevos}", json={"consumo_extra_semanal": 7})
+    assert lista()["Huevos"][0] == "3 × media docena · necesitas 19 huevos, tienes 6 huevos"
+    # Lo comprado no se toca: suma lo que decía la línea al marcarla y se queda con ese texto
+    texto = "2 × pack de 4 · necesitas 6 yogures, tienes 1 yogur"             # 3 el sábado y el domingo
+    assert lista()["Yogur +Proteínas"] == (texto, True)
+    assert cliente.patch(f"/api/compra/{a_mano}", json={"hecho": True}).json()["sumado"] == 8
+    quedan(cliente, yogur, 0)
+    assert next(a for a in cliente.get("/api/compra").json() if a["id"] == a_mano)["cantidad"] == texto

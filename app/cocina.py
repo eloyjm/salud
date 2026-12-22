@@ -879,6 +879,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     @r.post("/compra", status_code=201)
     def anadir_compra(a: Articulo):
+        """Con producto y existencias, la cantidad que se manda se cambia ya por la calculada (existencias.ver)."""
         with closing(bd()) as c:
             productos = [dict(x) for x in c.execute("SELECT * FROM productos")]
             pid = a.producto_id if a.producto_id in {x["id"] for x in productos} else \
@@ -886,6 +887,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
                             "VALUES (?, ?, 'a mano', ?, ?)", (a.articulo.strip(), a.cantidad, a.supermercado, pid))
             c.commit()
+            existencias.ver(c, ahora())
             return existencias.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone(),
                                         {x["id"]: x for x in productos})
 
@@ -933,14 +935,16 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     @r.post("/compra/desde-menu/{id}")
     def compra_de_menu(id: int):
         """Añade a la lista lo que hay que comprar para los platos del menú: por producto de la despensa (o por
-        nombre), sumando gramos de toda la semana, quitando lo que ya hay en casa (las existencias al día del
-        producto) y redondeando a envases («1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg»). Lo que ya hay
-        de sobra no se añade: va en `cubiertos` (cuánto hace falta y cuánto hay); lo que no tiene existencias
-        apuntadas se compra entero y sale en `sin_datos`. Lo que no se sabe pesar va como texto («3 ×2»); lo que no
+        nombre), quitando lo que ya hay en casa y redondeando a envases («1 × paquete de 500 g · necesitas ~1,1 kg,
+        tienes ~1 kg»). Con existencias, lo que hace falta es lo de siempre en la compra (existencias.cantidad: los
+        próximos 7 días, lo que se rehace al leer la lista); si en esos días no se gasta, lo de toda la semana de este
+        menú. Lo que ya hay de sobra no se añade: va en `cubiertos` (cuánto hace falta y cuánto hay); lo que no tiene
+        existencias apuntadas se compra entero y sale en `sin_datos`. Lo que no se sabe pesar va como texto («3 ×2»); lo que no
         se compra (comprar: false), fuera. Lo que ya estaba pendiente en la lista no se toca (`ya_estaban`) salvo
         para darle el supermercado de su producto si no tenía. Cada artículo nuevo hereda el de su producto."""
         with closing(bd()) as c:
             por_id = existencias.poner_al_dia(c, ahora())
+            semana = existencias.uso_semana(c, ahora(), por_id)
             f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
             if not f:
                 raise HTTPException(404, "Ese menú no existe")
@@ -988,13 +992,15 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                 tienes = prod["existencias_g"] if prod else None
                 if prod and tienes is None:
                     sin_datos.append(j["nombre"])
-                cubre = bool(j["gramos"]) and tienes is not None and j["gramos"] - tienes < .5
+                vivo = existencias.cantidad(prod, semana[prod["id"]]) if prod and j["gramos"] else None
+                gramos = semana[prod["id"]] if vivo else j["gramos"]
+                cubre = bool(gramos) and tienes is not None and gramos - tienes < .5
                 if cubre and not j["veces"]:
-                    cubiertos.append({"articulo": j["nombre"], "necesitas": cuanto(j["gramos"], prod),
-                                      "tienes": cuanto(tienes, prod), "necesitas_g": round(j["gramos"]),
+                    cubiertos.append({"articulo": j["nombre"], "necesitas": cuanto(gramos, prod),
+                                      "tienes": cuanto(tienes, prod), "necesitas_g": round(gramos),
                                       "existencias_g": round(tienes)})
                     continue
-                partes = [] if cubre or not j["gramos"] else [para_comprar(j["nombre"], j["gramos"], prod, tienes or 0)]
+                partes = [] if cubre or not gramos else [vivo or para_comprar(j["nombre"], gramos, prod, tienes or 0)]
                 if j["veces"]:
                     partes.append(sumar_cantidades(j["veces"]))
                 cantidad = " + ".join(partes)
