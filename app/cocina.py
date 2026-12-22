@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
     categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
     existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0,
-    ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT, cesta_auto TEXT);
+    ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT, cesta_auto TEXT,
+    vida_util_dias INTEGER, alternativos TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
     hecho INTEGER NOT NULL DEFAULT 0, origen TEXT, supermercado TEXT, producto_id INTEGER,
     sumado_g REAL);
+CREATE TABLE IF NOT EXISTS ultimas_compras (supermercado TEXT PRIMARY KEY, fecha TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
     valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
 """
@@ -154,8 +156,11 @@ class Producto(BaseModel):
 
 
 class AjustesProducto(BaseModel):
-    """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea» y unidad null, la que le toque."""
+    """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea», unidad null, la que le toque, y
+    vida_util_dias null, la de su categoría."""
     supermercado: Supermercado | None = None
+    alternativos: list[Supermercado] | None = Field(None, max_length=3)   # otros súper donde se puede comprar
+    vida_util_dias: int | None = Field(None, ge=1, le=3650)   # lo que aguanta comprado (sin él, por la categoría)
     unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
     ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado
@@ -877,6 +882,12 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             return [existencias.articulo(f, productos)
                     for f in c.execute("SELECT * FROM compra ORDER BY hecho, articulo")]
 
+    @r.get("/compra/plan")
+    def plan_de_compra():
+        """Cuándo ir a cada súper y qué llevar (existencias.plan_viajes; el contrato, en el README)."""
+        with closing(bd()) as c:
+            return existencias.plan_viajes(c, ahora())
+
     @r.post("/compra", status_code=201)
     def anadir_compra(a: Articulo):
         """Con producto y existencias, la cantidad que se manda se cambia ya por la calculada (existencias.ver)."""
@@ -909,6 +920,8 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                 raise HTTPException(400, "cantidad_comprada es para lo ya comprado (hecho: true)")
             if "hecho" in campos or cantidad is not None:
                 despensa = existencias.comprado(c, ahora(), id, hecho, cantidad)
+            if hecho and not fila["hecho"]:   # la costumbre de ese súper cuenta desde hoy
+                existencias.viaje_hecho(c, ahora(), campos.get("supermercado", fila["supermercado"]))
             if campos:
                 c.execute(f"UPDATE compra SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
                           (*campos.values(), id))
@@ -936,15 +949,14 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     def compra_de_menu(id: int):
         """Añade a la lista lo que hay que comprar para los platos del menú: por producto de la despensa (o por
         nombre), quitando lo que ya hay en casa y redondeando a envases («1 × paquete de 500 g · necesitas ~1,1 kg,
-        tienes ~1 kg»). Con existencias, lo que hace falta es lo de siempre en la compra (existencias.cantidad: los
-        próximos 7 días, lo que se rehace al leer la lista); si en esos días no se gasta, lo de toda la semana de este
-        menú. Lo que ya hay de sobra no se añade: va en `cubiertos` (cuánto hace falta y cuánto hay); lo que no tiene
+        tienes ~1 kg»). Con existencias, lo que hace falta es lo de siempre en la compra (existencias.cantidad: hasta
+        el viaje siguiente al próximo de su súper, lo que se rehace al leer la lista); si en esos días no se gasta, lo
+        de toda la semana de este menú. Lo que ya hay de sobra no se añade: va en `cubiertos` (cuánto hace falta y cuánto hay); lo que no tiene
         existencias apuntadas se compra entero y sale en `sin_datos`. Lo que no se sabe pesar va como texto («3 ×2»); lo que no
         se compra (comprar: false), fuera. Lo que ya estaba pendiente en la lista no se toca (`ya_estaban`) salvo
         para darle el supermercado de su producto si no tenía. Cada artículo nuevo hereda el de su producto."""
         with closing(bd()) as c:
-            por_id = existencias.poner_al_dia(c, ahora())
-            semana = existencias.uso_semana(c, ahora(), por_id)
+            por_id, semana = existencias.necesidades(c, ahora())
             f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
             if not f:
                 raise HTTPException(404, "Ese menú no existe")

@@ -49,15 +49,33 @@ Se descuentan solas con el menú de la semana (o la plantilla más reciente si e
 el consumo fuera del menú. Solo cuentan los ingredientes con `producto_id` y sin `comprar: false`: lo que se come fuera no gasta.
 Hasta que no se indica cuánto queda de un producto o se compra, está «sin datos». A cero está «agotado», lo gaste el menú o no.
 Con existencias y sin consumo está «ok», sin días: `consumo_extra_semanal` permite calcularlos.
-Cuando quedan 3 días o menos (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); Jarvis lo avisa por Telegram.
+Cuando quedan 3 días o menos (o se acaba) pasa solo a la compra, una vez por aviso (`cesta_auto`); hasta que Jarvis pase al aviso por viaje (`GET /api/compra/plan`), lo avisa por Telegram con `cesta_auto`.
 Lo que hay que comprar de un producto con existencias se calcula siempre igual: lo que gastan el menú y el consumo extra
-en los próximos 7 días menos lo que hay, redondeado a envases («2 × pack de 4 · necesitas 11 yogures, tienes 6 yogures»).
+hasta el viaje siguiente al próximo de su súper (ver «Viajes al súper») menos lo que hay, redondeado a envases («2 × pack de 4 · necesitas 11 yogures, tienes 6 yogures»).
 Así lo añaden la cesta y el menú, y así se rehace la cantidad de cada artículo pendiente con producto cada vez que se lee
 la lista (a mano o no): cambia al consumir, al cambiar el menú o el consumo extra. Si lo que hay ya llega, el artículo se
 queda como «ya no hace falta · …» (`hace_falta: false`, atenuado en la app); no se borra. Lo comprado no se toca, y lo
 que está «sin datos», sin producto o sin consumo se queda con la cantidad que tenga.
-Al pasar un menú a la compra lo que no se gasta en esos 7 días (un menú más lejano) cuenta con toda su semana, y lo
+Al pasar un menú a la compra lo que no se gasta en esos días (un menú más lejano) cuenta con toda su semana, y lo
 «sin datos», entero.
+
+## Viajes al súper (`existencias.plan_viajes`, `GET /api/compra/plan`)
+
+Regla voraz del estudio `docs/estudio-viajes-compra.md` (pasos 1-4), calculada al vuelo en cada lectura:
+- **Cuándo**: cada súper va el último día abierto antes de que se acabe lo primero que solo se compra allí (un día antes
+  si es perecedero; en los online, HSN, también los días de envío) o, si nada aprieta antes, por **costumbre**: Dia y
+  Mercadona cada 7 días, Mas cada 14, HSN solo cuando hace falta (perfil: `cadencia_compra` y `envio_dias`,
+  `{súper: días}`), desde la última compra allí (al marcar algo comprado se apunta en `ultimas_compras`; sin ninguna,
+  desde hoy). Cierran los domingos, los festivos nacionales y Jueves y Viernes Santo (lista fija en el código); el 24 y
+  el 31 de diciembre, «horario reducido». La agenda no cuenta.
+- **Dónde**: `supermercado` es el preferido y `alternativos` los otros posibles (los panecillos, Dia o Mercadona; las
+  nueces, Mercadona o Dia); lo «donde sea» vale en Dia, Mercadona o Mas. Van al primer viaje que llegue a tiempo (si
+  empatan, al preferido); si ninguno llega, adelantan el de su preferido (o el más cercano).
+- **Qué y cuánto**: en cada viaje va lo que no aguanta hasta el siguiente (fecha + cadencia) y lo agotado; la cantidad
+  cubre hasta ese siguiente viaje (el doble si es de acopio; como mucho su vida útil si es perecedero). `vida_util_dias`
+  por producto o, sin él, por categoría (fruta_verdura, lacteos, proteina y otros 7; cereales 60; snacks y bebidas 90;
+  salsas 180); desde 30 días es de acopio. Es la misma cuenta que la lista de la compra.
+- En la app, la pestaña Compra tiene una línea por súper encima de la lista (y la fecha junto a cada súper de la lista).
 
 ## Cómo está hecho
 
@@ -66,7 +84,7 @@ Al pasar un menú a la compra lo que no se gasta en esos 7 días (un menú más 
 | `app/main.py` | FastAPI: la página y la API. SQLite en `datos/salud.db` (perfil, comidas, pesos, días) |
 | `app/cocina.py` | Gustos, despensa (con Open Food Facts por código de barras), platos, menús, lista de la compra y probados |
 | `app/existencias.py` | Lo que queda de cada producto, lo que dura según el menú, las alertas, la cesta y lo que suma cada compra |
-| `docs/estudio-viajes-compra.md` | Estudio (sin implementar) para planificar cuándo ir a cada supermercado |
+| `docs/estudio-viajes-compra.md` | Estudio para planificar cuándo ir a cada supermercado (pasos 1-4 hechos: «Viajes al súper») |
 | `app/cantidades.py` | Cantidades escritas («4 × paquete de 225 g», «medio paquete», «2 yogures») a gramos y al revés |
 | `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
 | `app/entrenos.py` | Las sesiones de openGym (token de solo lectura `SALUD_OPENGYM_TOKEN` en `~/.config/salud/salud.env`): días de entreno reales, series por músculo |
@@ -78,7 +96,7 @@ Al pasar un menú a la compra lo que no se gasta en esos 7 días (un menú más 
 
 API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - `GET|PATCH /api/perfil` (nacimiento, sexo, altura_cm, actividad, objetivo, ritmo_kg_semana, dias_entreno 0=lunes,
-  proteina_g_kg, grasa_g_kg, notas)
+  proteina_g_kg, grasa_g_kg, notas, cadencia_compra y envio_dias: {súper: días})
 - `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>` (`cantidad` aparte: «2 huevos», «175 g de pasta»; con `plato_id` o `producto_id`, si no se da, la porción del plato o los gramos)
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
 - Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
@@ -96,17 +114,29 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   `PUT|DELETE /api/menus/<id>` (cada toma con `cantidad` e `ingredientes`: `gramos` reales por sus raciones, `unidades` si
   el producto se cuenta, como huevos o yogures; sin gramos conocidos, `cantidad_racion`);
   `GET /api/menus/comparar?semana` (cualquier día de la semana; por día: `entreno`, `objetivo`, `planeado`, `diferencia`,
-  `ajuste`, `comido`, `tomas`; y el `total` de la semana); `GET|POST /api/compra` (al leerla, la cantidad de lo pendiente con existencias se rehace; `hace_falta`), `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
-  `POST /api/compra/desde-menu/<id>` (por producto, lo que falta como en la cesta —7 días menos las existencias, ver «Las existencias»— o, si no se gasta en esos días, los gramos de la semana del menú, redondeado a envases: «1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg»; hereda el supermercado del producto; lo que ya hay de sobra no se añade y sale en `cubiertos` con cuánto hace falta y cuánto hay; lo que no tiene existencias se compra entero y sale en `sin_datos`; lo ya pendiente no se toca, `ya_estaban`); `GET|POST /api/probados` (con valoración pasa a gustos)
+  `ajuste`, `comido`, `tomas`; y el `total` de la semana); `GET|POST /api/compra` (al leerla, la cantidad de lo pendiente con existencias se rehace; `hace_falta`),
+  `GET /api/compra/plan` (ver abajo), `PATCH|DELETE /api/compra/<id>` (`hecho`, `supermercado`, `cantidad_comprada`; cada artículo con su `producto_id`, que se busca por el nombre si no se manda), `POST /api/compra/limpiar`,
+  `POST /api/compra/desde-menu/<id>` (por producto, lo que falta como en la cesta —hasta el viaje siguiente de su súper menos las existencias, ver «Las existencias»— o, si no se gasta en esos días, los gramos de la semana del menú, redondeado a envases: «1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg»; hereda el supermercado del producto; lo que ya hay de sobra no se añade y sale en `cubiertos` con cuánto hace falta y cuánto hay; lo que no tiene existencias se compra entero y sale en `sin_datos`; lo ya pendiente no se toca, `ya_estaban`); `GET|POST /api/probados` (con valoración pasa a gustos)
 - Existencias (en la `unidad` del producto: g, ml o ud): `GET /api/despensa/existencias` (lo que antes se acaba, primero) y
   `GET /api/despensa/alertas` (solo `poco` y `agotado`); cada producto, también en `GET /api/productos`, con `existencias`,
   `unidad`, `consumo_diario` (media de los próximos 7 días), `dias_restantes` (null sin consumo), `estado` (ok, poco, agotado, sin_datos) y `en_cesta`.
   `PUT /api/productos/<id>/existencias` ({existencias} o {delta}, y `motivo`); `PATCH /api/productos/<id>` (`unidad`,
-  `consumo_extra_semanal`, `ajuste`, `supermercado`); `POST /api/productos/<id>/cesta` (lo que falta para 7 días,
-  en envases; si ya está pendiente, ese artículo con `ya_estaba`). `PATCH /api/compra/<id>` con `hecho` suma lo comprado
+  `consumo_extra_semanal`, `ajuste`, `supermercado`, `alternativos` (lista de súper), `vida_util_dias` (null: la de su
+  categoría; cada producto lleva también `vida_util`, la que vale)); `POST /api/productos/<id>/cesta` (lo que falta
+  hasta su viaje siguiente, en envases; si ya está pendiente, ese artículo con `ya_estaba`). `PATCH /api/compra/<id>` con `hecho` suma lo comprado
   (`cantidad_comprada` o lo que diga la cantidad) y al desmarcarlo lo resta; `sumado` dice cuánto y
   `despensa`, qué ha pasado: `sumado`, `iniciado` (no había datos: las existencias empiezan con lo comprado), `restado`,
   `sin_cantidad` (no se sabe cuánto es: falta `cantidad_comprada`), `sin_producto` o `sin_cambios`
+- **`GET /api/compra/plan`** (solo lectura; el contrato que usa Jarvis para avisar por viaje, la víspera y cuando se
+  adelanta, en lugar del aviso por producto de `cesta_auto`): lista de viajes, uno por súper, por fecha (los que no
+  hacen falta, `fecha` null, al final). Cada uno: `supermercado`, `fecha` (AAAA-MM-DD o null), `cuando` («hoy»,
+  «mañana», «jue 24»), `dias` (desde hoy), `online`, `por` (`se_acaba` o `costumbre`), `adelantado` (antes de lo que
+  tocaba por costumbre), `motivo` («se acaba Leche vie 25; jue 24 cierra»), `nota` («horario reducido» o null),
+  `costumbre` y `siguiente` (fechas), `llevar` [{`producto_id`, `nombre`, `cantidad` (como en la lista), `estado`,
+  `dias_restantes`, `se_acaba`, `en_cesta`, `de_acopio`, `movil`}], `revisar` [{`producto_id`, `nombre`}] (sin
+  existencias: «revisa si queda») y `apuntados` [{`id`, `articulo`, `cantidad`}] (lo pendiente de la lista de ese súper
+  que no es de `llevar`; lo «donde sea», en el primer viaje). Para saber si un viaje se ha adelantado, se compara su
+  `fecha` con la de la lectura anterior.
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`
 - Una comida también se apunta con `producto_id` + `gramos`/`unidades` o `plato_id` + `raciones`
