@@ -11,8 +11,6 @@ def clave(texto: str) -> str:
     return " ".join("".join(ch for ch in sin if not unicodedata.combining(ch)).split())
 
 
-CANTIDAD = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)?\s*$", re.I)
-A_BASE = {"g": ("g", 1), "kg": ("g", 1000), "ml": ("ml", 1), "l": ("ml", 1000)}
 
 
 GRAMOS = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b", re.I)
@@ -100,7 +98,7 @@ def gramos_comprados(cantidad: str | None, prod: dict) -> float | None:
     """Los gramos que entran en casa al comprar un artículo: «4 × pack de 450 g (8 tarrinas)» → 1800, «2 paquetes»
     → 2 envases, «7 plátanos» → 7 unidades, «~1 kg» → 1000; sin cantidad, un envase. None si no se puede saber."""
     envase, unidad = prod.get("envase_g"), gramos_unidad(prod)
-    texto = (cantidad or "").split("· necesitas")[0].split("(")[0].strip(" ~")
+    texto = (cantidad or "").split("(")[0].strip(" ~")
     if not texto:
         return envase
     if m := re.match(r"^(\d+(?:[.,]\d+)?)\s*[x×]\s*(.+)$", texto, re.I):
@@ -136,37 +134,3 @@ def cuanto(gramos: float, prod: dict | None) -> str:
     if gramos >= 1000:
         return f"~{gramos / 1000:.1f} {'l' if liquido else 'kg'}".replace(".", ",").replace(",0 ", " ")
     return f"~{gramos:.0f} {'ml' if liquido else 'g'}"
-
-
-def para_comprar(nombre: str, gramos: float, prod: dict | None, tienes: float = 0) -> str:
-    """«4 × paquete de 225 g · necesitas 107 lonchas», «4 × pack de 4 · necesitas 13 yogures» o «~880 g». Con lo que
-    ya hay en casa (`tienes`, en gramos) se compra solo lo que falta y se dice: «1 × paquete de 500 g · necesitas
-    ~1,1 kg, tienes ~1 kg»."""
-    falta = gramos - tienes
-    necesitas = cuanto(gramos, prod) + (f", tienes {cuanto(tienes, prod)}" if tienes else "")
-    if prod and prod.get("envase_g"):
-        n = max(1, math.ceil(falta / prod["envase_g"] - .05))
-        envase = prod.get("envase") or f"envase de {prod['envase_g']:g} g"
-        return f"{n} × {envase} · necesitas {necesitas}"
-    return f"{cuanto(falta, prod)} · necesitas {necesitas}" if tienes else necesitas
-
-
-def sumar_cantidades(veces: dict[str, float]) -> str:
-    """{«150 g»: 9, «1 lata»: 2} → «1350 g + 1 lata ×2». Gramos y mililitros (y números sueltos) se suman; el resto
-    va tal cual con sus veces."""
-    sumas: dict[str, float] = {}
-    otras = []
-    for cant, n in veces.items():
-        m = CANTIDAD.match(cant)
-        if m:
-            unidad, factor = A_BASE.get((m[2] or "").lower(), ("", 1))
-            sumas[unidad] = sumas.get(unidad, 0) + float(m[1].replace(",", ".")) * factor * n
-        else:
-            otras.append(f"{cant} ×{n:g}" if n != 1 else cant)
-    partes = []
-    for unidad, total in sumas.items():
-        if unidad and total >= 1000:
-            partes.append(f"{total / 1000:g} {'kg' if unidad == 'g' else 'l'}".replace(".", ","))
-        else:
-            partes.append(f"{total:g} {unidad}".strip().replace(".", ","))
-    return " + ".join(partes + otras)

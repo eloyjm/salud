@@ -1,5 +1,9 @@
 # Estudio: cuándo ir a cada supermercado (encargo 44)
 
+> **Histórico (2026-12-22, encargo 52).** La regla voraz de este estudio se sustituyó por el rediseño de
+> `docs/rediseno-compra.md` (viajes como dato y lista calculada; ver «La compra» en el README). Se guarda solo como
+> historia de las decisiones.
+
 **Pasos 1-4 implementados (encargo 45, 22/12/2026)**: ver «Viajes al súper» en el README. Decisiones de Eloy: cadencia
 Dia 7, Mercadona 7, Mas 14 y HSN por envío; panecillos en Mercadona o Dia y nueces con dos súper; aviso de Jarvis por
 viaje en lugar del de `cesta_auto` (lado jarvis, encargo aparte); la agenda no interviene. El paso 5 queda fuera.

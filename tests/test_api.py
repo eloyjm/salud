@@ -1,3 +1,4 @@
+from test_existencias import reloj  # noqa: F401 (fixture)
 from datetime import date, timedelta
 
 from app import calculos
@@ -260,14 +261,10 @@ def test_platos_menu_y_compra(cliente):
     assert m["totales_dia"][0]["kcal"] == 1110 and m["dias"][0][0]["plato"] == "Pasta con pollo"
     assert cliente.post("/api/menus", json={**menu, "dias": [[{"momento": "cena", "plato_id": 99}]]}).status_code == 400
     assert cliente.post("/api/menus", json={**menu, "dias": [[{"momento": "cena"}]]}).status_code == 400
-    cliente.post("/api/compra", json={"articulo": "Macarrones"})          # ya estaba: no se duplica
-    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
-    assert r["ya_estaban"] == 1
-    assert {a["articulo"]: a["cantidad"] for a in r["anadidos"]} == {"Pechuga de pollo": "~600 g", "Huevos": "3"}
-    lista = cliente.get("/api/compra").json()
-    assert len(lista) == 3
-    cliente.patch(f"/api/compra/{lista[0]['id']}", json={"hecho": True})
-    assert cliente.post("/api/compra/limpiar").json() == {"quitados": 1}
+    a = cliente.post("/api/compra", json={"articulo": "Macarrones", "cantidad": "2 paquetes"}).json()
+    assert [(x["articulo"], x["cantidad"]) for x in cliente.get("/api/compra").json()] == [("Macarrones", "2 paquetes")]
+    assert cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True}).json()["despensa"] == "sin_producto"
+    assert cliente.get("/api/compra").json() == []                           # lo comprado no se queda en la lista
     assert len(cliente.get("/api/menus?semana=2026-12-14").json()) == 1
 
 
@@ -282,13 +279,6 @@ def test_probados_pasan_a_gustos(cliente):
     cliente.post("/api/probados", json={"alimento": "Sepia", "fecha": "2026-12-17", "valoracion": "no",
                                         "nota": "la textura"})
     assert cliente.get("/api/gustos").json()["no"] == [{"alimento": "Sepia", "matiz": "la textura"}]
-
-
-def test_sumar_cantidades():
-    from app.cantidades import sumar_cantidades
-    assert sumar_cantidades({"150 g": 9}) == "1,35 kg"
-    assert sumar_cantidades({"200 ml": 2, "1 lata": 3, "2": 2}) == "400 ml + 4 + 1 lata ×3"
-    assert sumar_cantidades({"una pizca": 1}) == "una pizca"
 
 
 def test_suplementos(cliente):
@@ -434,108 +424,27 @@ def test_porciones_de_plato(cliente):
     assert round(c["kcal"]) == round(700 * 0.67)
 
 
-def test_compra_en_envases(cliente):
+def test_compra_en_envases(cliente, reloj):
     from app.cantidades import envase_de, gramos_en
     assert gramos_en("6 lonchas (~90 g)") == 90 and gramos_en("1 l") == 1000 and gramos_en("4 x 120 g") == 480
     assert envase_de("4 x 120 g") == {"envase": "pack de 4", "envase_g": 480}
     jamon = cliente.post("/api/productos", json={"nombre": "Jamón cocido extra", "kcal": 100, "proteina": 20,
         "hidratos": 1, "grasa": 2, "racion_g": 15, "racion": "1 loncha", "envase": "paquete de 225 g",
-        "envase_g": 225}).json()
-    yogur = cliente.post("/api/productos", json={"nombre": "Yogur proteico", "kcal": 60, "proteina": 10,
-        "hidratos": 4, "grasa": 0, "racion_g": 120, "racion": "1 yogur", "envase": "pack de 4", "envase_g": 480}).json()
+        "envase_g": 225, "categoria": "proteina", "supermercado": "Dia"}).json()
     desayuno = cliente.post("/api/platos", json={"nombre": "Desayuno", "kcal": 200, "proteina": 30, "hidratos": 10,
         "grasa": 3, "ingredientes": [{"nombre": "Jamón cocido", "cantidad": "6 lonchas (~90 g)", "producto_id": jamon["id"]},
-                                     {"nombre": "Yogur proteico", "cantidad": "2 yogures"},
                                      {"nombre": "Croquetas de la abuela", "cantidad": "6", "comprar": False}]}).json()
     pizza = cliente.post("/api/platos", json={"nombre": "Pizza", "kcal": 900, "proteina": 50, "hidratos": 100,
         "grasa": 30, "ingredientes": [{"nombre": "Jamón", "cantidad": "medio paquete", "producto_id": jamon["id"]}]}).json()
     dias = [[{"momento": "desayuno", "plato_id": desayuno["id"]}] for _ in range(7)]
     dias[0].append({"momento": "cena", "plato_id": pizza["id"]})
-    m = cliente.post("/api/menus", json={"nombre": "S", "semana": "2026-12-14", "dias": dias}).json()
-    r = {a["articulo"]: a["cantidad"] for a in cliente.post(f"/api/compra/desde-menu/{m['id']}").json()["anadidos"]}
-    # 7 × 90 g + medio paquete (112,5 g) = 742,5 g → 4 paquetes de 225 g = 50 lonchas
-    assert r["Jamón cocido extra"] == "4 × paquete de 225 g · necesitas 50 lonchas"
-    assert r["Yogur proteico"] == "4 × pack de 4 · necesitas 14 yogures"
-    assert "Croquetas de la abuela" not in r
-
-
-def test_compra_unidades():
-    from app.cantidades import para_comprar
-    leche = {"racion": "1 vaso (250 ml)", "racion_g": 250, "envase": "brick de 1 l", "envase_g": 1000}
-    assert para_comprar("Leche", 3250, leche) == "4 × brick de 1 l · necesitas ~3,2 l"
-    pasta = {"racion": "1 ración en crudo (150 g)", "racion_g": 150, "envase": "paquete de 500 g", "envase_g": 500}
-    assert para_comprar("Pasta", 1050, pasta) == "3 × paquete de 500 g · necesitas ~1,1 kg"
-    mini = {"racion": "3 minipizzas (90 g)", "racion_g": 90, "envase": "caja de 9", "envase_g": 270}
-    assert para_comprar("Minipizzas", 225, mini) == "1 × caja de 9 · necesitas 8 minipizzas"
-    assert para_comprar("Patata", 600, None) == "~600 g"
-    assert para_comprar("Whey", 210, {"racion": "1 dosificador de 70 ml (30 g)", "racion_g": 30}) == "~210 g"
-    # con lo que hay en casa: solo lo que falta, y se dice cuánto hay
-    assert para_comprar("Pasta", 1050, pasta, 1000) == "1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg"
-    assert para_comprar("Minipizzas", 360, mini, 180) == "1 × caja de 9 · necesitas 12 minipizzas, tienes 6 minipizzas"
-    assert para_comprar("Patata", 600, None, 450) == "~150 g · necesitas ~600 g, tienes ~450 g"
-
-
-def test_compra_de_menu_resta_lo_que_hay(cliente):
-    """Lo que ya hay en la despensa no se compra: solo lo que falta, en envases; lo que hay de sobra va a
-    `cubiertos` y lo que no tiene existencias se compra entero (`sin_datos`)."""
-    from app.cantidades import gramos_comprados
-    base = {"kcal": 200, "proteina": 10, "hidratos": 30, "grasa": 5}
-
-    def producto(nombre, existencias=None, **kw):
-        p = cliente.post("/api/productos", json={"nombre": nombre, **base, **kw}).json()
-        if existencias is not None:
-            cliente.put(f"/api/productos/{p['id']}/existencias", json={"existencias": existencias})
-        return p
-    mini = producto("Minipizzas", 6, racion="3 minipizzas (90 g)", racion_g=90, envase="caja de 9", envase_g=270)
-    caldo = producto("Caldo", 1, envase="brick de 1 l", envase_g=1000)
-    pasta = producto("Macarrones", 2, racion="1 ración (75 g)", racion_g=75, envase="paquete de 500 g", envase_g=500)
-    pollo = producto("Pechuga de pollo", envase="bandeja de 500 g", envase_g=500)
-    agotado = producto("Passata", 0, envase="botella de 700 g", envase_g=700)
-    cliente.post("/api/compra", json={"articulo": "Pan"})
-    ings = [{"nombre": "Minipizzas", "gramos": 90, "producto_id": mini["id"]},
-            {"nombre": "Caldo", "cantidad": "500 ml", "producto_id": caldo["id"]},
-            {"nombre": "Macarrones", "cantidad": "150 g", "producto_id": pasta["id"]},
-            {"nombre": "Pollo", "cantidad": "150 g", "producto_id": pollo["id"]},
-            {"nombre": "Passata", "cantidad": "100 g", "producto_id": agotado["id"]},
-            {"nombre": "Pan", "cantidad": "1 barra"}, {"nombre": "Plátano", "cantidad": "1"}]
-    plato = cliente.post("/api/platos", json={"nombre": "Todo", **base, "ingredientes": ings}).json()
-    toma = {"momento": "comida", "plato_id": plato["id"]}
-    dias = [[toma], [toma], [{**toma, "raciones": 2}], [{**toma, "raciones": 3}]]      # 7 raciones
-    m = cliente.post("/api/menus", json={"nombre": "S", "semana": "2030-01-07", "dias": dias}).json()
-    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
-    anadidos = {a["articulo"]: a for a in r["anadidos"]}
-    # 1050 g de macarrones con 1 kg en casa: falta 50 g → 1 paquete (antes, 3)
-    assert anadidos["Macarrones"]["cantidad"] == "1 × paquete de 500 g · necesitas ~1,1 kg, tienes ~1 kg"
-    assert gramos_comprados(anadidos["Macarrones"]["cantidad"], pasta) == 500    # lo que suma al marcarlo
-    # 21 minipizzas con 6: faltan 15 → 2 cajas de 9
-    assert anadidos["Minipizzas"]["cantidad"] == "2 × caja de 9 · necesitas 21 minipizzas, tienes 6 minipizzas"
-    # sin existencias apuntadas: como antes, entero, y marcado
-    assert anadidos["Pechuga de pollo"]["cantidad"] == "3 × bandeja de 500 g · necesitas ~1,1 kg"
-    assert anadidos["Pechuga de pollo"]["sin_datos"] and not anadidos["Macarrones"]["sin_datos"]
-    assert r["sin_datos"] == ["Pechuga de pollo"]
-    # sin producto: como antes
-    assert anadidos["Plátano"]["cantidad"] == "7" and not anadidos["Plátano"]["sin_datos"]
-    # lo pendiente no se toca: el pan apuntado a mano y la passata, que al agotarse entró sola
-    assert r["ya_estaban"] == 2 and "Pan" not in anadidos and "Passata" not in anadidos
-    # 3,5 l de caldo con 1 l: faltan 2,5 → 3 bricks
-    assert anadidos["Caldo"]["cantidad"] == "3 × brick de 1 l · necesitas ~3,5 l, tienes ~1 l"
-    assert r["cubiertos"] == []
-
-    # Con lo justo o de sobra no se añade: va a cubiertos
-    cliente.post("/api/compra/limpiar")
-    for a in cliente.get("/api/compra").json():
-        cliente.delete(f"/api/compra/{a['id']}")
-    cliente.put(f"/api/productos/{caldo['id']}/existencias", json={"existencias": 3.5})
-    cliente.put(f"/api/productos/{mini['id']}/existencias", json={"existencias": 30})
-    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
-    assert {a["articulo"] for a in r["anadidos"]} == {"Macarrones", "Pechuga de pollo", "Passata", "Pan", "Plátano"}
-    # agotada (0): se compra entera, sin «tienes»
-    assert {a["articulo"]: a["cantidad"] for a in r["anadidos"]}["Passata"] == "1 × botella de 700 g · necesitas ~700 g"
-    assert r["cubiertos"] == [
-        {"articulo": "Minipizzas", "necesitas": "21 minipizzas", "tienes": "30 minipizzas", "necesitas_g": 630,
-         "existencias_g": 900},
-        {"articulo": "Caldo", "necesitas": "~3,5 l", "tienes": "~3,5 l", "necesitas_g": 3500, "existencias_g": 3500}]
-    assert {a["articulo"] for a in cliente.get("/api/compra").json()} == {a["articulo"] for a in r["anadidos"]}
+    cliente.post("/api/menus", json={"nombre": "S", "dias": dias})
+    [dia] = [b for b in cliente.get("/api/compra/viajes").json()["viajes"] if b["supermercado"] == "Dia"]
+    # lunes 14 a las 8: hasta el Dia siguiente (lun 21) y el día de margen, a mediodía: 9 desayunos × 90 g + 2 pizzas
+    # de medio paquete (lunes 14 y 21) = 1035 g → 5 paquetes de 225 g, 69 lonchas
+    [x] = dia["lineas"]
+    assert (x["nombre"], x["cantidad"], x["necesita"], x["envases"]) == (
+        "Jamón cocido extra", "5 × paquete de 225 g", "69 lonchas", 5)
 
 
 def test_buscar_elegir_y_subir_foto(cliente, monkeypatch, tmp_path):
@@ -575,40 +484,24 @@ def test_compra_por_supermercado(cliente):
     jamon = cliente.post("/api/productos", json={"nombre": "Jamón", **base, "supermercado": "Dia"}).json()
     leche = cliente.post("/api/productos", json={"nombre": "Leche", **base}).json()
     assert jamon["supermercado"] == "Dia" and leche["supermercado"] is None
+    assert jamon["va_en"]["supermercado"] == "Dia"
     assert cliente.post("/api/productos", json={"nombre": "X", **base, "supermercado": "Lidl"}).status_code == 422
-    plato = cliente.post("/api/platos", json={"nombre": "Desayuno", **base, "ingredientes": [
-        {"nombre": "Jamón cocido", "cantidad": "90 g", "producto_id": jamon["id"]},
-        {"nombre": "leche", "cantidad": "200 ml"}, {"nombre": "Pan", "cantidad": "1 barra"}]}).json()
-    m = cliente.post("/api/menus", json={"nombre": "S", "dias": [[{"momento": "desayuno",
-                                                                   "plato_id": plato["id"]}]]}).json()
-
-    def lista():
-        return {a["articulo"]: a["supermercado"] for a in cliente.get("/api/compra").json()}
-    r = cliente.post(f"/api/compra/desde-menu/{m['id']}").json()
-    assert {a["articulo"]: a["supermercado"] for a in r["anadidos"]} == lista() == {
-        "Jamón": "Dia", "Leche": None, "Pan": None}
-    # Al asignarlo en la despensa y volver a pasar el menú se rellena lo que estaba sin asignar, y solo eso
-    assert cliente.patch(f"/api/productos/{leche['id']}", json={"supermercado": "Mercadona"}).json()["kcal"] == 100
-    cliente.patch(f"/api/productos/{jamon['id']}", json={"supermercado": "Mercadona"})
-    assert cliente.post(f"/api/compra/desde-menu/{m['id']}").json() == {"anadidos": [], "ya_estaban": 3,
-                                                                          "cubiertos": [], "sin_datos": []}
-    assert lista() == {"Jamón": "Dia", "Leche": "Mercadona", "Pan": None}
+    p = cliente.patch(f"/api/productos/{leche['id']}", json={"supermercado": "Mercadona"}).json()
+    assert (p["kcal"], p["va_en"]["supermercado"]) == (100, "Mercadona")
 
 
 def test_supermercado_de_un_articulo(cliente):
     a = cliente.post("/api/compra", json={"articulo": "Pan", "supermercado": "Dia"}).json()
     assert a["supermercado"] == "Dia"
     ruta = f"/api/compra/{a['id']}"
-    cliente.patch(ruta, json={"hecho": True})
-    assert cliente.get("/api/compra").json()[0]["supermercado"] == "Dia"        # marcar no lo toca
-    cliente.patch(ruta, json={"supermercado": "Mercadona"})
-    assert cliente.get("/api/compra").json()[0] | {"hecho": 1, "supermercado": "Mercadona"} == \
-        cliente.get("/api/compra").json()[0]                                    # ni al revés
+    assert cliente.patch(ruta, json={"supermercado": "Mercadona"}).json()["supermercado"] == "Mercadona"
     cliente.patch(ruta, json={"supermercado": None})
     assert cliente.get("/api/compra").json()[0]["supermercado"] is None
     assert cliente.patch(ruta, json={}).status_code == 400
     assert cliente.patch(ruta, json={"supermercado": "Lidl"}).status_code == 422
+    assert cliente.patch(ruta, json={"cantidad_comprada": 2}).status_code == 400
     assert cliente.patch("/api/compra/99", json={"hecho": True}).status_code == 404
+    assert cliente.patch("/api/compra/99", json={"supermercado": "Dia"}).status_code == 404
 
 
 def test_cambiar_un_producto_conserva_su_supermercado(cliente):
@@ -642,7 +535,7 @@ def test_recetas_disponibles(cliente):
     q = cliente.post("/api/compra", json={"articulo": "Queso en lonchas cuadradas (Dia)"}).json()
     cliente.post("/api/compra", json={"articulo": "Pan de hamburguesa"})       # «Pan» del plato es el brioche: no
     assert faltan() == {"Burger": ["Queso en lonchas"], "Tortilla": ["Huevos"]}   # en la lista y sin existencias
-    cliente.patch(f"/api/compra/{h['id']}", json={"hecho": True})
+    cliente.patch(f"/api/compra/{h['id']}", json={"hecho": True, "cantidad_comprada": 360})
     assert faltan()["Tortilla"] == []                                            # comprado
     quedan(pan, 50)                                                              # no llega a una ración
     quedan(queso, 0)

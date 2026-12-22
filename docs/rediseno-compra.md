@@ -1,6 +1,12 @@
 # Rediseño de la compra: una sola cuenta (encargo 51)
 
-Solo análisis, sin implementar: Eloy decide con este documento. Petición del 22/12/2026, tras un día de fallos.
+Petición del 22/12/2026, tras un día de fallos. **Aprobado por Eloy el 22/12 e implementado en salud (encargo 52)**:
+ver «La compra» en el README. Sus decisiones a la sección 8: viaje como dato, sí; lista calculada y fuera `desde-menu`,
+sí; recuento de hasta 8 la víspera, sí; el picoteo **se aplica solo** tras dos recuentos seguidos con la desviación (la
+respuesta lo dice para que Jarvis lo cuente); **acopio fuera** también (`acopio_ciclos` se quita: la passata la cubre la
+cadencia de 14 días del Mas). Cambios al implementar: la lista va en `GET /api/compra/viajes` (`GET /api/compra` sigue
+siendo lo apuntado a mano) y mover un viaje es `PATCH /api/compra/viajes/<súper>`. Lo viejo que aún lee Jarvis
+(sección 3) queda como adaptador sobre la cuenta nueva hasta que el encargo 53 (jarvis) esté integrado.
 
 **Objetivo (el único que importa):** al ir al súper, saber qué comprar y cuánto para llegar al **siguiente viaje**, sin
 volver un día intermedio (a) y sin quedarse sin comida o sin variedad (b), y sin despensa ilimitada.
@@ -181,7 +187,7 @@ Reloj fijo, menú y existencias de prueba en `tests/test_compra.py` (sustituye a
 | 3 | Recuento (`GET /api/despensa/recuento`, `POST` con varias respuestas) y propuesta de picoteo | salud | S |
 | 4 | Pestaña Compra por viaje (sin «ya no hace falta», sin botón cesta ni «pasar menú») | salud | M |
 | 5 | Herramientas y avisos de Jarvis (§6), textos de `cerebro.py` y resumen de la mañana | jarvis | M |
-| 6 | Borrar lo de §3 en salud, README y `docs/estudio-viajes-compra.md` (pasa a histórico) | salud | S |
+| 6 | Borrar lo de §3 en salud, README y `docs/estudio-viajes-compra.md` (pasa a histórico: `docs/historico/`) | salud | S |
 
 Total: unas 3 sesiones. Los pasos 1-3 y 6 se pueden hacer en un PR de salud si el 5 va justo detrás.
 

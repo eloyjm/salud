@@ -11,10 +11,10 @@ lo que ha probado. Es la parte que hace que las propuestas sean comida que Eloy 
   (desayuno, primero, principal, acompañamiento, postre, merienda); si no se da, se deduce del nombre. Sus
   porciones son las cantidades que tienen sentido al apuntarlo, en su unidad («4 croquetas» = 0,67 raciones,
   «1 yogur», «½ pizza»): la ración es a lo que van los macros.
-- Menús: semanas (o plantillas) de platos por día y momento; su lista de la compra suma los ingredientes. Cada toma
+- Menús: semanas (o plantillas) de platos por día y momento; de ellos sale la lista de la compra (app/compra.py). Cada toma
   sale con su cantidad y los gramos reales de cada ingrediente por sus raciones (0,83 de una pasta de 150 g → 125 g).
-- Compra: cada artículo con su supermercado (Dia, Mercadona, Mas, HSN o ninguno: «Donde sea»); los que salen de un menú
-  heredan el de su producto de la despensa.
+- Compra: lo apuntado a mano, con su supermercado (Dia, Mercadona, Mas, HSN o ninguno: «Donde sea»); lo que sale del
+  menú se calcula (app/compra.py).
 - Probados: lo que ha probado y qué tal; al valorarlo, pasa a sus gustos.
 """
 import hashlib
@@ -31,9 +31,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import existencias
-from .cantidades import (clave, contable, cuanto, envase_de, gramos_ingrediente, gramos_unidad, para_comprar,
-                         sumar_cantidades)
+from . import compra, existencias
+from .cantidades import clave, contable, envase_de, gramos_ingrediente, gramos_unidad
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NULL, nivel TEXT NOT NULL,
@@ -42,9 +41,8 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     codigo TEXT UNIQUE, kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL,
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
     categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
-    existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0,
-    ajuste REAL NOT NULL DEFAULT 1, ultima_actualizacion TEXT, existencias_motivo TEXT, cesta_auto TEXT,
-    vida_util_dias INTEGER, alternativos TEXT, acopio_ciclos INTEGER NOT NULL DEFAULT 1);
+    existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0, ultima_actualizacion TEXT,
+    vida_util_dias INTEGER, alternativos TEXT);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -53,7 +51,6 @@ CREATE TABLE IF NOT EXISTS menus (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS compra (id INTEGER PRIMARY KEY, articulo TEXT NOT NULL, cantidad TEXT,
     hecho INTEGER NOT NULL DEFAULT 0, origen TEXT, supermercado TEXT, producto_id INTEGER,
     sumado_g REAL);
-CREATE TABLE IF NOT EXISTS ultimas_compras (supermercado TEXT PRIMARY KEY, fecha TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS probados (id INTEGER PRIMARY KEY, alimento TEXT NOT NULL, fecha TEXT NOT NULL,
     valoracion TEXT, nota TEXT, propuesto INTEGER NOT NULL DEFAULT 0, parecido_a TEXT);
 """
@@ -153,26 +150,23 @@ class Producto(BaseModel):
     envase: str | None = Field(None, max_length=60)        # cómo se compra: «paquete de 225 g», «pack de 4», «1 l»
     envase_g: float | None = Field(None, gt=0, le=50000)   # cuánto trae (g o ml), para la lista de la compra
     supermercado: Supermercado | None = None   # dónde se compra; si no se manda al cambiarlo, se conserva
-    acopio_ciclos: int | None = Field(None, ge=1, le=3)   # para cuántos viajes se compra (sin él: 1, o se conserva)
 
 
 class AjustesProducto(BaseModel):
     """Solo se cambia lo que se manda; supermercado null lo deja «Donde sea», unidad null, la que le toque, y
-    vida_util_dias null, la de su categoría. acopio_ciclos: para cuántos viajes se compra (1, hasta el siguiente)."""
+    vida_util_dias null, la de su categoría."""
     supermercado: Supermercado | None = None
     alternativos: list[Supermercado] | None = Field(None, max_length=3)   # otros súper donde se puede comprar
     vida_util_dias: int | None = Field(None, ge=1, le=3650)   # lo que aguanta comprado (sin él, por la categoría)
-    acopio_ciclos: int = Field(1, ge=1, le=3)   # para cuántos viajes se compra: 1, hasta el siguiente; más, acopio
     unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
-    ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado
 
 
 class Existencias(BaseModel):
     """Una de las dos, en la unidad del producto."""
     existencias: float | None = Field(None, ge=0, le=100000)   # lo que queda (0: se ha acabado)
     delta: float | None = Field(None, ge=-100000, le=100000)   # lo que entra o sale
-    motivo: str | None = Field(None, max_length=200)
+    motivo: str | None = Field(None, max_length=200)   # ya no se guarda (lo dice el movimiento); se acepta
 
 
 class Ingrediente(BaseModel):
@@ -253,6 +247,33 @@ class CambioArticulo(BaseModel):
     hecho: bool = False
     supermercado: Supermercado | None = None
     cantidad_comprada: float | None = Field(None, ge=0, le=100000)   # en la unidad del producto; sin ella, la de la lista
+
+
+class Comprado(BaseModel):
+    """Una línea calculada de la lista, comprada: envases o cantidad (en la unidad del producto); sin ninguna, lo
+    que dice la línea."""
+    producto_id: int
+    envases: float | None = Field(None, gt=0, le=1000)
+    cantidad: float | None = Field(None, gt=0, le=100000)
+    supermercado: Supermercado | None = None   # sin él, el del viaje de la línea
+
+
+class CorregirCompra(BaseModel):
+    cantidad: float = Field(ge=0, le=100000)   # en la unidad del producto
+
+
+class MoverViaje(BaseModel):
+    fecha: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class Respuesta(BaseModel):
+    producto_id: int
+    existencias: float = Field(ge=0, le=100000)
+    unidad: Literal["envase", "ud", "g", "ml"] | None = None   # sin ella, la que pide el recuento
+
+
+class Recuento(BaseModel):
+    respuestas: list[Respuesta] = Field(min_length=1, max_length=40)
 
 
 class Probado(BaseModel):
@@ -537,16 +558,13 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     # --- despensa --------------------------------------------------------------------------------------------------
     def _campos(p: Producto) -> dict:
-        """Las columnas de un producto mandado entero; sin acopio_ciclos, el de la tabla (1, o el que ya tenía)."""
-        campos = {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
-        if campos["acopio_ciclos"] is None:
-            del campos["acopio_ciclos"]
-        return campos
+        """Las columnas de un producto mandado entero."""
+        return {**p.model_dump(), "categoria": p.categoria or categoria_de(p.nombre)}
 
     @r.get("/productos")
     def buscar_productos(q: str | None = None):
         with closing(bd()) as c:
-            filas = existencias.ver(c, ahora())
+            filas = compra.ver(c, ahora())
         if q:
             palabras = clave(q).split()
             filas = [f for f in filas if all(p in clave(f"{f['nombre']} {f['marca'] or ''} {f['codigo'] or ''}")
@@ -566,7 +584,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             c.commit()
             if p.codigo:
                 _bajar_foto(c, cur.lastrowid, p.codigo)
-            return existencias.ver_uno(c, ahora(), cur.lastrowid)
+            return compra.ver_uno(c, ahora(), cur.lastrowid)
 
     @r.put("/productos/{id}")
     def cambiar_producto(id: int, p: Producto):
@@ -581,7 +599,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             f = c.execute("SELECT * FROM productos WHERE id = ?", (id,)).fetchone()
             if p.codigo and not f["foto"]:
                 _bajar_foto(c, id, p.codigo)
-            return existencias.ver_uno(c, ahora(), id)
+            return compra.ver_uno(c, ahora(), id)
 
     @r.patch("/productos/{id}")
     def ajustar_producto(id: int, d: AjustesProducto):
@@ -589,30 +607,43 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
         if not cambios:
             raise HTTPException(400, f"Nada que cambiar: manda {', '.join(AjustesProducto.model_fields)}")
         with closing(bd()) as c:
-            return existencias.configurar(c, ahora(), id, cambios)
+            return compra.configurar(c, ahora(), id, cambios)
 
     @r.put("/productos/{id}/existencias")
     def poner_existencias(id: int, e: Existencias):
         if (e.existencias is None) == (e.delta is None):
             raise HTTPException(400, "Manda existencias (lo que queda) o delta (lo que entra o sale)")
         with closing(bd()) as c:
-            return existencias.poner(c, ahora(), id, e.existencias, e.delta, e.motivo)
+            return compra.poner(c, ahora(), id, e.existencias, e.delta)
 
     @r.post("/productos/{id}/cesta")
     def anadir_a_la_cesta(id: int):
+        """Contrato viejo de Jarvis (se va con el encargo 53): lo apunta a mano."""
         with closing(bd()) as c:
-            return existencias.a_la_cesta(c, ahora(), id)
+            return compra.a_la_cesta(c, ahora(), id)
 
     @r.get("/despensa/existencias")
     def ver_existencias():
         with closing(bd()) as c:
-            return existencias.por_urgencia(c, ahora())
+            return compra.por_urgencia(c, ahora())
 
     @r.get("/despensa/alertas")
     def ver_alertas():
-        """Lo que se ha acabado o le quedan 3 días o menos."""
+        """Contrato viejo de Jarvis (se va con el encargo 53): lo agotado o con 3 días o menos."""
         with closing(bd()) as c:
-            return [p for p in existencias.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")]
+            return [p for p in compra.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")]
+
+    @r.get("/despensa/recuento")
+    def ver_recuento(viaje: int | None = None):
+        """Hasta 8 productos que conviene recontar antes de un viaje (por defecto, el próximo)."""
+        with closing(bd()) as c:
+            return compra.recuento(c, ahora(), viaje)
+
+    @r.post("/despensa/recuento")
+    def recontar(r_: Recuento):
+        """Las respuestas del recuento; `picoteo`: lo que se ha cambiado solo tras dos recuentos desviados."""
+        with closing(bd()) as c:
+            return compra.recontar(c, ahora(), [x.model_dump() for x in r_.respuestas])
 
     @r.delete("/productos/{id}")
     def borrar_producto(id: int):
@@ -636,7 +667,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
         return FileResponse(ruta, headers={"Cache-Control": "public, max-age=604800"})
 
     def _producto(c, id: int) -> dict:
-        return existencias.ver_uno(c, ahora(), id)
+        return compra.ver_uno(c, ahora(), id)
 
     @r.get("/productos/{id}/fotos-candidatas")
     def fotos_candidatas(id: int):
@@ -714,7 +745,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
         with closing(bd()) as c:
             f = c.execute("SELECT id FROM productos WHERE codigo = ?", (codigo,)).fetchone()
             if f:
-                return {"en_despensa": True, "producto": existencias.ver_uno(c, ahora(), f["id"])}
+                return {"en_despensa": True, "producto": compra.ver_uno(c, ahora(), f["id"])}
         try:
             p = _off(codigo)
         except httpx.HTTPError as e:
@@ -884,22 +915,49 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     # --- lista de la compra ----------------------------------------------------------------------------------------
     @r.get("/compra")
     def ver_compra():
-        """La lista, con lo que se acaba ya dentro (existencias.ver lo añade)."""
+        """Lo apuntado a mano (la lista entera, calculada, en /compra/viajes)."""
         with closing(bd()) as c:
-            existencias.ver(c, ahora())
             productos = {x["id"]: dict(x) for x in c.execute("SELECT * FROM productos")}
-            return [existencias.articulo(f, productos)
-                    for f in c.execute("SELECT * FROM compra ORDER BY hecho, articulo")]
+            return [compra.articulo(f, productos) for f in c.execute("SELECT * FROM compra ORDER BY articulo")]
+
+    @r.get("/compra/viajes")
+    def ver_viajes():
+        """La lista por viaje: líneas calculadas, lo apuntado a mano, lo comprado, roturas, recuento y días estimados
+        (compra.lista; el contrato, en el README)."""
+        with closing(bd()) as c:
+            return compra.lista(c, ahora())
+
+    @r.patch("/compra/viajes/{supermercado}")
+    def mover_viaje(supermercado: str, m: MoverViaje):
+        """Cambia la fecha del próximo viaje a ese súper (nunca se mueve solo)."""
+        with closing(bd()) as c:
+            return compra.mover(c, ahora(), supermercado, date.fromisoformat(m.fecha))
+
+    @r.post("/compra/comprado", status_code=201)
+    def comprar_linea(x: Comprado):
+        with closing(bd()) as c:
+            return compra.comprar_linea(c, ahora(), x.producto_id, x.envases, x.cantidad, x.supermercado)
+
+    @r.patch("/compra/comprado/{id}")
+    def corregir_compra(id: int, x: CorregirCompra):
+        """Corrige lo que sumó una compra."""
+        with closing(bd()) as c:
+            return compra.corregir(c, ahora(), id, x.cantidad)
+
+    @r.delete("/compra/comprado/{id}")
+    def deshacer_compra(id: int):
+        with closing(bd()) as c:
+            return compra.deshacer(c, ahora(), id)
 
     @r.get("/compra/plan")
     def plan_de_compra():
-        """Cuándo ir a cada súper y qué llevar (existencias.plan_viajes; el contrato, en el README)."""
+        """Contrato viejo de Jarvis (se va con el encargo 53), sacado de la cuenta nueva."""
         with closing(bd()) as c:
-            return existencias.plan_viajes(c, ahora())
+            return compra.plan_viejo(c, ahora())
 
     @r.post("/compra", status_code=201)
     def anadir_compra(a: Articulo):
-        """Con producto y existencias, la cantidad que se manda se cambia ya por la calculada (existencias.ver)."""
+        """Algo apuntado a mano, con su cantidad tal cual (no se rehace)."""
         with closing(bd()) as c:
             productos = [dict(x) for x in c.execute("SELECT * FROM productos")]
             pid = a.producto_id if a.producto_id in {x["id"] for x in productos} else \
@@ -907,37 +965,29 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
             cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
                             "VALUES (?, ?, 'a mano', ?, ?)", (a.articulo.strip(), a.cantidad, a.supermercado, pid))
             c.commit()
-            existencias.ver(c, ahora())
-            return existencias.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone(),
-                                        {x["id"]: x for x in productos})
+            return compra.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone(),
+                                   {x["id"]: x for x in productos})
 
     @r.patch("/compra/{id}")
     def cambiar_compra(id: int, cambio: CambioArticulo):
-        """Marcarlo suma lo comprado a las existencias de su producto (`cantidad_comprada` o lo que diga la lista);
-        desmarcarlo lo resta. `cantidad_comprada` en uno ya marcado corrige lo sumado. `despensa` dice qué ha pasado con
-        las existencias (existencias.comprado); null si no se ha tocado la compra."""
+        """Cambia el súper o lo marca comprado (compra.comprar_fila: suma a existencias y quita la fila). Lo comprado
+        se corrige o deshace por su movimiento (/compra/comprado/<movimiento_id>)."""
         campos = cambio.model_dump(exclude_unset=True)
         cantidad = campos.pop("cantidad_comprada", None)
         if not campos and cantidad is None:
             raise HTTPException(400, "Nada que cambiar: manda hecho, supermercado o cantidad_comprada")
+        if "hecho" in campos and not campos["hecho"] or cantidad is not None and not campos.get("hecho"):
+            raise HTTPException(400, "Lo comprado se corrige o se deshace con PATCH o DELETE "
+                                     "/api/compra/comprado/<movimiento_id>")
         with closing(bd()) as c:
-            fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()
-            if not fila:
+            if campos.get("hecho"):
+                return compra.comprar_fila(c, ahora(), id, campos.get("supermercado"), cantidad)
+            if not c.execute("UPDATE compra SET supermercado = ? WHERE id = ?", (campos["supermercado"], id)).rowcount:
                 raise HTTPException(404, "Ese artículo no está en la lista")
-            hecho, despensa = campos.get("hecho", bool(fila["hecho"])), None
-            if cantidad is not None and not hecho:
-                raise HTTPException(400, "cantidad_comprada es para lo ya comprado (hecho: true)")
-            if "hecho" in campos or cantidad is not None:
-                despensa = existencias.comprado(c, ahora(), id, hecho, cantidad)
-            if hecho and not fila["hecho"]:   # la costumbre de ese súper cuenta desde hoy
-                existencias.viaje_hecho(c, ahora(), campos.get("supermercado", fila["supermercado"]))
-            if campos:
-                c.execute(f"UPDATE compra SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
-                          (*campos.values(), id))
             c.commit()
             productos = {x["id"]: dict(x) for x in c.execute("SELECT * FROM productos")}
-            fila = c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone()
-            return {**existencias.articulo(fila, productos), "despensa": despensa}
+            return {**compra.articulo(c.execute("SELECT * FROM compra WHERE id = ?", (id,)).fetchone(), productos),
+                    "despensa": None}
 
     @r.delete("/compra/{id}")
     def borrar_compra(id: int):
@@ -948,90 +998,15 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
 
     @r.post("/compra/limpiar")
     def limpiar_compra():
-        """Quita lo ya comprado."""
-        with closing(bd()) as c:
-            n = c.execute("DELETE FROM compra WHERE hecho = 1").rowcount
-            c.commit()
-        return {"quitados": n}
+        """Contrato viejo de Jarvis (se va con el encargo 53): lo comprado ya no se queda en la lista."""
+        return {"quitados": 0}
 
     @r.post("/compra/desde-menu/{id}")
     def compra_de_menu(id: int):
-        """Añade a la lista lo que hay que comprar para los platos del menú: por producto de la despensa (o por
-        nombre), quitando lo que ya hay en casa y redondeando a envases («1 × paquete de 500 g · necesitas ~1,1 kg,
-        tienes ~1 kg»). Con existencias, lo que hace falta es lo de siempre en la compra (existencias.cantidad: hasta
-        el viaje siguiente al próximo de su súper, lo que se rehace al leer la lista); si en esos días no se gasta, lo
-        de toda la semana de este menú. Lo que ya hay de sobra no se añade: va en `cubiertos` (cuánto hace falta y cuánto hay); lo que no tiene
-        existencias apuntadas se compra entero y sale en `sin_datos`. Lo que no se sabe pesar va como texto («3 ×2»); lo que no
-        se compra (comprar: false), fuera. Lo que ya estaba pendiente en la lista no se toca (`ya_estaban`) salvo
-        para darle el supermercado de su producto si no tenía. Cada artículo nuevo hereda el de su producto."""
-        with closing(bd()) as c:
-            por_id, semana = existencias.necesidades(c, ahora())
-            f = c.execute("SELECT * FROM menus WHERE id = ?", (id,)).fetchone()
-            if not f:
-                raise HTTPException(404, "Ese menú no existe")
-            platos = {p["id"]: _fila(p) for p in c.execute("SELECT * FROM platos")}
-            productos = list(por_id.values())
-            menu = _fila(f)
-
-            def producto_de(ing):
-                if ing.get("producto_id") in por_id:
-                    return por_id[ing["producto_id"]]
-                k = clave(ing["nombre"])
-                return next((x for x in productos if clave(x["nombre"]) == k), None)
-
-            juntos: dict[str, dict] = {}
-            for dia in menu["dias"]:
-                for t in dia:
-                    p = platos.get(t.get("plato_id"))
-                    for ing in (p["ingredientes"] if p else []):
-                        if ing.get("comprar") is False:
-                            continue
-                        prod = producto_de(ing)
-                        k = f"p{prod['id']}" if prod else clave(ing["nombre"])
-                        j = juntos.setdefault(k, {"nombre": prod["nombre"] if prod else ing["nombre"], "prod": prod,
-                                                  "gramos": 0.0, "veces": {}})
-                        g = gramos_ingrediente(ing, prod)
-                        r = t.get("raciones", 1)
-                        if g:
-                            j["gramos"] += g * r
-                        else:
-                            cant = ing.get("cantidad") or "1 ración"
-                            j["veces"][cant] = j["veces"].get(cant, 0) + r
-            pendientes: dict[str, list[int]] = {}
-            for a in c.execute("SELECT id, articulo FROM compra WHERE hecho = 0"):
-                pendientes.setdefault(clave(a["articulo"]), []).append(a["id"])
-            nuevos, cubiertos, sin_datos, ya_estaban = [], [], [], 0
-            for j in juntos.values():
-                prod = j["prod"]
-                supermercado = prod["supermercado"] if prod else None
-                if clave(j["nombre"]) in pendientes:
-                    if supermercado:
-                        c.executemany("UPDATE compra SET supermercado = ? WHERE id = ? AND supermercado IS NULL",
-                                      [(supermercado, i) for i in pendientes[clave(j["nombre"])]])
-                    ya_estaban += 1
-                    continue
-                tienes = prod["existencias_g"] if prod else None
-                if prod and tienes is None:
-                    sin_datos.append(j["nombre"])
-                vivo = existencias.cantidad(prod, semana[prod["id"]]) if prod and j["gramos"] else None
-                gramos = semana[prod["id"]] if vivo else j["gramos"]
-                cubre = bool(gramos) and tienes is not None and gramos - tienes < .5
-                if cubre and not j["veces"]:
-                    cubiertos.append({"articulo": j["nombre"], "necesitas": cuanto(gramos, prod),
-                                      "tienes": cuanto(tienes, prod), "necesitas_g": round(gramos),
-                                      "existencias_g": round(tienes)})
-                    continue
-                partes = [] if cubre or not gramos else [vivo or para_comprar(j["nombre"], gramos, prod, tienes or 0)]
-                if j["veces"]:
-                    partes.append(sumar_cantidades(j["veces"]))
-                cantidad = " + ".join(partes)
-                c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
-                          "VALUES (?, ?, ?, ?, ?)", (j["nombre"], cantidad, f"menú {menu['nombre']}", supermercado,
-                                                     j["prod"]["id"] if j["prod"] else None))
-                nuevos.append({"articulo": j["nombre"], "cantidad": cantidad, "supermercado": supermercado,
-                               "sin_datos": bool(prod) and tienes is None})
-            c.commit()
-        return {"anadidos": nuevos, "ya_estaban": ya_estaban, "cubiertos": cubiertos, "sin_datos": sin_datos}
+        """Contrato viejo de Jarvis (se va con el encargo 53): la lista ya sale sola del menú."""
+        return {"anadidos": [], "ya_estaban": 0, "cubiertos": [], "sin_datos": [],
+                "aviso": "Ya no hace falta pasar el menú a la compra: la lista sale sola de los menús "
+                         "(GET /api/compra/viajes)."}
 
     # --- probados --------------------------------------------------------------------------------------------------
     @r.get("/probados")
