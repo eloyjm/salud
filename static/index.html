@@ -324,6 +324,8 @@
   border-radius: 99px; padding: 1px 9px; margin-top: 4px; cursor: pointer; text-decoration: none; display: inline-block; }
 #compra .sumado.si { background: var(--acento-suave); border-color: transparent; color: var(--acento); font-weight: 600; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
+#compra li.sobra .tit { color: var(--suave); }
+#compra li.sobra .coger { font-weight: 400; color: var(--suave); }
 </style>
 </head>
 <body>
@@ -987,12 +989,14 @@ async function pintarSuplementos() {
 const SUPERMERCADOS = [["Dia", "Dia"], ["Mercadona", "Mercadona"], ["Mas", "Mas"], ["HSN", "HSN (online)"], [null, "Donde sea"]];
 async function pintarCompra() {
   const lista = window._compra = await api("/api/compra");
-  const quedan = lista.filter((a) => !a.hecho).length;
-  $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : "Todo comprado") : "";
-  // «4 × brick de 1 l · necesitas ~3,1 l»: lo que se coge del súper a la derecha; lo que hace falta, debajo
+  const porComprar = (a) => !a.hecho && a.hace_falta;   // lo que ya hay de sobra se queda, atenuado, pero no cuenta
+  const quedan = lista.filter(porComprar).length;
+  $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : lista.some((a) => !a.hecho) ? "Nada que comprar" : "Todo comprado") : "";
+  // «4 × brick de 1 l · necesitas ~3,1 l»: lo que se coge del súper a la derecha; lo que hace falta, debajo. Con
+  // producto y existencias, la app lo rehace cada vez (menú de 7 días − lo que hay); si ya hay, «ya no hace falta»
   const fila = (a) => {
     const [coger, necesitas] = (a.cantidad || "").split(" · necesitas ");
-    return `<li class="${a.hecho ? "hecho" : ""}"><button class="check"
+    return `<li class="${a.hecho ? "hecho" : a.hace_falta ? "" : "sobra"}"><button class="check"
       data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
     <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}${a.hecho && a.unidad
       ? `<button class="sumado ${a.sumado ? "si" : ""}" data-sumado="${a.id}">${a.sumado != null ? `+${conUnidad(a.sumado, a)} en la despensa` : "Indicar cantidad comprada"}</button>` : ""}</span>
@@ -1000,7 +1004,7 @@ async function pintarCompra() {
   // Arriba lo que falta, por supermercado; lo comprado, todo junto al final
   const pendientes = SUPERMERCADOS.map(([s, titulo]) => {
     const faltan = lista.filter((a) => a.supermercado === s && !a.hecho);
-    return faltan.length ? `<h3>${titulo}<small>${faltan.length} por comprar</small></h3><ul class="lista">${faltan.map(fila).join("")}</ul>` : ""; }).join("");
+    return faltan.length ? `<h3>${titulo}<small>${faltan.filter(porComprar).length} por comprar</small></h3><ul class="lista">${faltan.map(fila).join("")}</ul>` : ""; }).join("");
   const comprado = lista.filter((a) => a.hecho);
   $("compra").innerHTML = (lista.length ? (pendientes || `<p class="vacio">✅ Todo comprado</p>`) + (comprado.length
     ? `<details class="comprado"><summary>Ya comprado <small>${comprado.length}</small></summary><ul class="lista">${comprado.map(fila).join("")}</ul></details>` : "") : "")

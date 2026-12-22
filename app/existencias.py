@@ -12,18 +12,24 @@
   días (`dias_restantes` null): «ok». La app enseña lo que dura sobre una semana: se compra a una semana vista.
 - Cuando queda poco (o se acaba) pasa solo a la compra, una vez por aviso: `cesta_auto` guarda cuándo, y se borra
   cuando vuelve a haber (si se quita de la lista, no se vuelve a añadir hasta el próximo aviso).
+- Lo que hay que comprar de un producto con existencias se calcula siempre igual (`cantidad`): lo que gastan el menú y
+  el consumo extra en los próximos 7 días menos lo que hay, en envases. Así se añade (cesta, menú) y así se rehace la
+  cantidad de cada artículo pendiente con producto cada vez que se lee (`ver`): baja al consumir, sube si el menú pide
+  más y, si ya hay de sobra, la línea se queda marcada «ya no hace falta» (no se borra). Lo comprado no se toca; sin
+  existencias o sin consumo no hay cuenta y la línea se queda como esté.
 """
 import json
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
 
-from .cantidades import (DICE_ENVASE, contable, clave, es_liquido, gramos_comprados, gramos_en, gramos_ingrediente,
-                         gramos_unidad, para_comprar)
+from .cantidades import (DICE_ENVASE, contable, clave, cuanto, es_liquido, gramos_comprados, gramos_en,
+                         gramos_ingrediente, gramos_unidad, para_comprar)
 
 HORAS = {"desayuno": 9, "media_manana": 11, "comida": 15, "merienda": 18, "cena": 22, "picoteo": 23}
 DIAS = 7   # la previsión (consumo medio) y lo que cubre la cesta
 AVISO_DIAS = 3   # con esto o menos queda «poco» y pasa a la compra
+YA_NO = "ya no hace falta"   # la cantidad de un artículo cuando lo que hay cubre los 7 días
 PRIMERA = "primera compra"   # existencias_motivo de lo que empezó sin datos, con una compra
 URGENCIA = {"agotado": 0, "poco": 1, "ok": 2, "sin_datos": 3}
 CAMPOS = ("id", "nombre", "marca", "categoria", "existencias", "unidad", "consumo_diario", "dias_restantes", "estado",
@@ -96,6 +102,34 @@ def _gasto(p: dict, uso: dict[int, float], dias: float) -> float:
     return (uso.get(p["id"], 0) + p["consumo_extra_g"] / 7 * dias) * p["ajuste"]
 
 
+def uso_semana(c, ahora: datetime, productos: dict[int, dict]) -> dict[int, float]:
+    """Gramos que gasta cada producto en los próximos 7 días: menú y consumo extra, por su ajuste."""
+    uso = uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), productos)
+    return {i: _gasto(p, uso, DIAS) for i, p in productos.items()}
+
+
+def cantidad(p: dict, necesita: float) -> str | None:
+    """Lo que hay que comprar para cubrir `necesita` gramos con lo que hay, en envases y diciendo cuánto hace falta y
+    cuánto hay («2 × pack de 4 · necesitas 11 yogures, tienes 3 yogures»); si lo que hay llega, «ya no hace falta · …».
+    None si no se puede saber: sin existencias o sin consumo."""
+    hay = p["existencias_g"]
+    if hay is None or necesita < .5:
+        return None
+    if necesita - hay < .5:
+        return f"{YA_NO} · necesitas {cuanto(necesita, p)}, tienes {cuanto(hay, p)}"
+    return para_comprar(p["nombre"], necesita, p, hay)
+
+
+def _rehacer_compra(c, productos: dict[int, dict], necesita: dict[int, float]) -> None:
+    """Pone al día la cantidad de cada artículo pendiente con producto (sin commit)."""
+    pendientes = c.execute("SELECT id, cantidad, producto_id FROM compra WHERE hecho = 0 AND producto_id IS NOT NULL")
+    for f in pendientes.fetchall():
+        p = productos.get(f["producto_id"])
+        nueva = cantidad(p, necesita[p["id"]]) if p else None
+        if nueva and nueva != f["cantidad"]:
+            c.execute("UPDATE compra SET cantidad = ? WHERE id = ?", (nueva, f["id"]))
+
+
 def poner_al_dia(c, ahora: datetime) -> dict[int, dict]:
     """Descuenta lo gastado desde la última vez y devuelve los productos. Abre la transacción de escritura, para que
     dos peticiones a la vez no se pisen: quien llama hace el commit."""
@@ -133,16 +167,18 @@ def _vista(p: dict, gasto_semana: float, en_cesta: bool) -> dict:
 
 
 def ver(c, ahora: datetime) -> list[dict]:
-    """Todos los productos, por nombre, con sus existencias al día. Lo que queda poco pasa a la compra."""
+    """Todos los productos, por nombre, con sus existencias al día. Lo que queda poco pasa a la compra, y la cantidad
+    de lo pendiente en la compra se rehace con lo que hay y lo que se va a gastar."""
     productos = poner_al_dia(c, ahora)
-    uso = uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), productos)
+    necesita = uso_semana(c, ahora, productos)
     cesta = {f[0] for f in c.execute("SELECT producto_id FROM compra WHERE hecho = 0")}
-    vistas = [_vista(p, _gasto(p, uso, DIAS), p["id"] in cesta) for p in productos.values()]
+    vistas = [_vista(p, necesita[p["id"]], p["id"] in cesta) for p in productos.values()]
+    _rehacer_compra(c, productos, necesita)
     for v in vistas:
         p = productos[v["id"]]
         if v["estado"] in ("poco", "agotado") and not p["cesta_auto"]:
             if not v["en_cesta"]:
-                _anadir(c, ahora, p)
+                _anadir(c, ahora, p, necesita[p["id"]])
                 v["en_cesta"] = True
             v["cesta_auto"] = p["cesta_auto"] = ahora.isoformat(timespec="seconds")
         elif v["estado"] in ("ok", "sin_datos") and p["cesta_auto"]:
@@ -209,18 +245,17 @@ def a_la_cesta(c, ahora: datetime, id: int) -> dict:
     fila = c.execute("SELECT * FROM compra WHERE producto_id = ? AND hecho = 0", (id,)).fetchone()
     ya_estaba = fila is not None
     if not ya_estaba:
-        fila = _anadir(c, ahora, p)
+        fila = _anadir(c, ahora, p, uso_semana(c, ahora, {id: p})[id])
     c.commit()
     return {**articulo(fila, {id: p}), "ya_estaba": ya_estaba}
 
 
-def _anadir(c, ahora: datetime, p: dict):
-    """Pone el producto en la compra con lo que falta para los próximos 7 días, en envases (sin commit)."""
-    necesita = _gasto(p, uso_del_menu(c, ahora, ahora + timedelta(days=DIAS), {p["id"]: p}), DIAS)
-    falta = necesita - (p["existencias_g"] or 0)
-    cantidad = para_comprar(p["nombre"], falta, p) if falta > 0 else f"1 × {p['envase']}" if p["envase"] else None
+def _anadir(c, ahora: datetime, p: dict, necesita: float):
+    """Pone el producto en la compra con lo que falta para los próximos 7 días (`necesita`, en gramos), en envases; sin
+    consumo, un envase (sin commit)."""
+    cant = cantidad(p, necesita) or (f"1 × {p['envase']}" if p["envase"] else None)
     cur = c.execute("INSERT INTO compra (articulo, cantidad, origen, supermercado, producto_id) "
-                    "VALUES (?, ?, 'despensa', ?, ?)", (p["nombre"], cantidad, p["supermercado"], p["id"]))
+                    "VALUES (?, ?, 'despensa', ?, ?)", (p["nombre"], cant, p["supermercado"], p["id"]))
     return c.execute("SELECT * FROM compra WHERE id = ?", (cur.lastrowid,)).fetchone()
 
 
@@ -232,7 +267,8 @@ def articulo(fila, productos: dict[int, dict]) -> dict:
     p = productos.get(d["producto_id"])
     gramos = d.pop("sumado_g")
     return {**d, "sumado": en_unidad(p, gramos) if p else None, "unidad": unidad_de(p) if p else None,
-            "envase_palabra": envase_palabra(p) if p else None}
+            "envase_palabra": envase_palabra(p) if p else None,
+            "hace_falta": not (d["cantidad"] or "").startswith(YA_NO)}
 
 
 def comprado(c, ahora: datetime, id: int, hecho: bool, cantidad: float | None) -> str:
