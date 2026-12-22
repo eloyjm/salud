@@ -103,7 +103,7 @@ def test_lo_marcado_de_acopio_para_mas_viajes(cliente, reloj):
     assert cliente.put(f"/api/productos/{passata}", json=cuerpo).json()["acopio_ciclos"] == 2
     assert cliente.put(f"/api/productos/{passata}", json={**cuerpo, "acopio_ciclos": 1}).json()["acopio_ciclos"] == 1
     assert cliente.patch(f"/api/productos/{passata}", json={"acopio_ciclos": 0}).status_code == 422
-    assert cliente.patch(f"/api/productos/{passata}", json={"acopio_ciclos": 5}).status_code == 422
+    assert cliente.patch(f"/api/productos/{passata}", json={"acopio_ciclos": 4}).status_code == 422
 
 
 def test_el_acopio_como_mucho_su_vida_util(cliente, reloj):

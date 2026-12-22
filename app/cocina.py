@@ -153,7 +153,7 @@ class Producto(BaseModel):
     envase: str | None = Field(None, max_length=60)        # cómo se compra: «paquete de 225 g», «pack de 4», «1 l»
     envase_g: float | None = Field(None, gt=0, le=50000)   # cuánto trae (g o ml), para la lista de la compra
     supermercado: Supermercado | None = None   # dónde se compra; si no se manda al cambiarlo, se conserva
-    acopio_ciclos: int | None = Field(None, ge=1, le=4)   # para cuántos viajes se compra (sin él: 1, o se conserva)
+    acopio_ciclos: int | None = Field(None, ge=1, le=3)   # para cuántos viajes se compra (sin él: 1, o se conserva)
 
 
 class AjustesProducto(BaseModel):
@@ -162,7 +162,7 @@ class AjustesProducto(BaseModel):
     supermercado: Supermercado | None = None
     alternativos: list[Supermercado] | None = Field(None, max_length=3)   # otros súper donde se puede comprar
     vida_util_dias: int | None = Field(None, ge=1, le=3650)   # lo que aguanta comprado (sin él, por la categoría)
-    acopio_ciclos: int = Field(1, ge=1, le=4)   # para cuántos viajes se compra: 1, hasta el siguiente; más, acopio
+    acopio_ciclos: int = Field(1, ge=1, le=3)   # para cuántos viajes se compra: 1, hasta el siguiente; más, acopio
     unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
     ajuste: float = Field(1, gt=0, le=10)                      # factor sobre el consumo estimado
