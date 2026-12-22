@@ -66,6 +66,7 @@ Al pasar un menú a la compra lo que no se gasta en esos 7 días (un menú más 
 | `app/main.py` | FastAPI: la página y la API. SQLite en `datos/salud.db` (perfil, comidas, pesos, días) |
 | `app/cocina.py` | Gustos, despensa (con Open Food Facts por código de barras), platos, menús, lista de la compra y probados |
 | `app/existencias.py` | Lo que queda de cada producto, lo que dura según el menú, las alertas, la cesta y lo que suma cada compra |
+| `docs/estudio-viajes-compra.md` | Estudio (sin implementar) para planificar cuándo ir a cada supermercado |
 | `app/cantidades.py` | Cantidades escritas («4 × paquete de 225 g», «medio paquete», «2 yogures») a gramos y al revés |
 | `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
 | `app/entrenos.py` | Las sesiones de openGym (token de solo lectura `SALUD_OPENGYM_TOKEN` en `~/.config/salud/salud.env`): días de entreno reales, series por músculo |
