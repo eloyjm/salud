@@ -3,7 +3,7 @@ import importlib
 import sqlite3
 from datetime import datetime
 
-from test_existencias import LUNES, producto, quedan, reloj  # noqa: F401 (reloj es un fixture)
+from test_existencias import LUNES, plato, producto, quedan, reloj  # noqa: F401 (reloj es un fixture)
 
 
 def plan(cliente):
@@ -36,8 +36,9 @@ def test_lo_que_se_acaba_adelanta_el_viaje(cliente, reloj):
     m = plan(cliente)["Mercadona"]
     assert (m["fecha"], m["cuando"], m["dias"], m["por"], m["adelantado"]) == ("2026-12-17", "jue 17", 3, "se_acaba", True)
     assert m["motivo"] == "se acaba Leche vie 18" and m["siguiente"] == "2026-12-24"
-    # cubre hasta el viaje siguiente: 3 + 7 días = 5 bricks, hay 2
-    assert lleva(m) == {"Leche": "3 × brick de 1 l · necesitas ~5 l, tienes ~2 l"}
+    # cubre hasta el viaje siguiente y un día de margen, a mediodía (el viernes 25: 11 días y 4 h, 5,6 l), para que lo
+    # comprado no haga adelantar ese viaje; hay 2
+    assert lleva(m) == {"Leche": "4 × brick de 1 l · necesitas ~5,6 l, tienes ~2 l"}
     assert plan(cliente)["Dia"]["fecha"] == "2026-12-21"   # los demás, a lo suyo
 
 
@@ -49,6 +50,16 @@ def test_domingos_y_festivos_van_el_dia_anterior(cliente, reloj):
     quedan(cliente, i, 2.5)   # 5 días: tendría que ir el viernes 25, Navidad
     m = plan(cliente)["Mercadona"]
     assert (m["fecha"], m["nota"]) == ("2026-12-24", "horario reducido") and m["motivo"].endswith("vie 25 cierra")
+
+
+def test_el_festivo_no_adelanta_lo_que_aguanta_hasta_el_dia_siguiente(cliente, reloj):
+    reloj(datetime(2026, 12, 21, 20))
+    i = leche(cliente, 2.5)   # se acaba el sábado 26 a las 20: el viernes (su día de margen) cierra
+    m = plan(cliente)["Mercadona"]
+    assert (m["fecha"], m["motivo"]) == ("2026-12-26", "se acaba Leche sáb 26")   # el sábado llega; no el jueves
+    quedan(cliente, i, 2.25)   # el sábado a las 8, antes de que abra: entonces sí, el jueves
+    m = plan(cliente)["Mercadona"]
+    assert (m["fecha"], m["motivo"]) == ("2026-12-24", "se acaba Leche sáb 26; vie 25 cierra")
 
 
 def test_lo_de_donde_sea_va_al_primer_viaje_que_llega(cliente, reloj):
@@ -94,8 +105,8 @@ def test_lo_marcado_de_acopio_para_mas_viajes(cliente, reloj):
     r = cliente.patch(f"/api/productos/{passata}", json={"consumo_extra_semanal": 1, "acopio_ciclos": 2}).json()
     assert r["acopio_ciclos"] == 2
     quedan(cliente, passata, 3)
-    m = plan(cliente)["Mas"]   # dos ciclos después del viaje de dentro de 14 días = 42 días, 6 botellas
-    assert lleva(m) == {"Passata": "3 × botella de 690 g · necesitas ~4,1 kg, tienes ~2,1 kg"}
+    m = plan(cliente)["Mas"]   # dos ciclos después del viaje de dentro de 14 días, a mediodía: 42 días y 4 h
+    assert lleva(m) == {"Passata": "3 × botella de 690 g · necesitas ~4,2 kg, tienes ~2,1 kg"}
     assert m["llevar"][0]["acopio_ciclos"] == 2
     # cambiar el producto entero (lo que hace Jarvis) sin mandar acopio_ciclos lo conserva; mandándolo, lo cambia
     cuerpo = {"nombre": "Passata", "kcal": 100, "proteina": 10, "hidratos": 5, "grasa": 2, "envase": "botella de 690 g",
@@ -109,25 +120,27 @@ def test_lo_marcado_de_acopio_para_mas_viajes(cliente, reloj):
 def test_el_acopio_como_mucho_su_vida_util(cliente, reloj):
     i = leche(cliente, 2)   # jueves 17: 3 días + 7 de ciclo
     cliente.patch(f"/api/productos/{i}", json={"acopio_ciclos": 3, "vida_util_dias": 10})
-    # 3 ciclos serían 21 días después del viaje; la leche aguanta 10: 13 días, 6,5 l
-    assert lleva(plan(cliente)["Mercadona"]) == {"Leche": "5 × brick de 1 l · necesitas ~6,5 l, tienes ~2 l"}
+    # 3 ciclos serían 21 días después del viaje; la leche aguanta 10, más el día de margen: hasta el domingo 28 a
+    # mediodía, 14 días y 4 h, 7,1 l
+    assert lleva(plan(cliente)["Mercadona"]) == {"Leche": "6 × brick de 1 l · necesitas ~7,1 l, tienes ~2 l"}
 
 
 def test_lo_perecedero_como_mucho_su_vida_util(cliente, reloj):
     i = leche(cliente, 2)   # jueves 17: 3 días + 7 de ciclo
-    cliente.patch(f"/api/productos/{i}", json={"vida_util_dias": 4})
-    assert lleva(plan(cliente)["Mercadona"]) == {"Leche": "2 × brick de 1 l · necesitas ~3,5 l, tienes ~2 l"}
+    cliente.patch(f"/api/productos/{i}", json={"vida_util_dias": 4})   # 4 días y el de margen: el martes 22 a mediodía
+    assert lleva(plan(cliente)["Mercadona"]) == {"Leche": "3 × brick de 1 l · necesitas ~4,1 l, tienes ~2 l"}
     a = cliente.post(f"/api/productos/{i}/cesta").json()   # la cesta, igual: una sola cuenta
-    assert a["cantidad"].startswith("2 × brick")
+    assert a["cantidad"].startswith("3 × brick")
 
 
 def test_hsn_se_pide_con_los_dias_de_envio(cliente, reloj):
     whey = producto(cliente, "Whey", envase="bolsa de 1 kg", envase_g=1000, supermercado="HSN")
     cliente.patch(f"/api/productos/{whey}", json={"consumo_extra_semanal": .21, "vida_util_dias": 365})
-    quedan(cliente, whey, .3)   # 10 días; 3 de envío → pedirlo el lunes 21 (los domingos también vale)
-    h = plan(cliente)["HSN"]
-    assert (h["fecha"], h["online"], h["motivo"]) == ("2026-12-21", True, "se acaba Whey jue 24 (envío ~3 días)")
-    assert lleva(h) == {"Whey": "1 × bolsa de 1 kg · necesitas ~630 g, tienes ~300 g"}   # 7 + 14 días, sin acopio
+    quedan(cliente, whey, .3)   # 10 días: se acaba el jueves 24 a las 8; con 3 de envío, pedido el lunes llegaría
+    h = plan(cliente)["HSN"]    # tarde (a mediodía): el domingo 20, que en lo online también vale
+    assert (h["fecha"], h["online"], h["motivo"]) == ("2026-12-20", True, "se acaba Whey jue 24 (envío ~3 días)")
+    # 6 días + 14 del ciclo + 3 de envío, hasta mediodía
+    assert lleva(h) == {"Whey": "1 × bolsa de 1 kg · necesitas ~695 g, tienes ~300 g"}
 
 
 def test_la_ultima_compra_marca_la_costumbre(cliente, reloj):
@@ -185,3 +198,95 @@ def test_migracion(tmp_path, monkeypatch):
     importlib.reload(app.main)   # repetible: la segunda vez no toca nada
     c = sqlite3.connect(tmp_path / "salud.db")
     assert dict(c.execute("SELECT id, acopio_ciclos FROM productos")) == {7: 2, 9: 1, 11: 1, 14: 1}
+
+
+# --- el caso de Eloy del martes 22/12 (encargo 50) -----------------------------------------------------------------
+MARTES = datetime(2026, 12, 22, 19, 5)   # vuelve de Mercadona (18:13) con el ticket marcado
+
+
+def caso_22_12(cliente):
+    """Su despensa y sus menús de ese día, reducidos a lo que movía el plan: el menú de la semana del 21 (hasta el
+    domingo) y la plantilla para la siguiente, que aún no tiene menú."""
+    jamon = producto(cliente, "Jamón cocido extra", racion_g=15, racion="1 loncha", envase="paquete de 225 g",
+                     envase_g=225, supermercado="Dia", categoria="proteina")
+    queso = producto(cliente, "Queso fresco light", racion_g=125, racion="1 bola", supermercado="Mercadona",
+                     categoria="lacteos")
+    masa = producto(cliente, "Masa fresca de pizza", racion_g=280, racion="1 masa", envase="pack de 2 masas",
+                    envase_g=560, supermercado="Mercadona", categoria="cereales")
+    mini = producto(cliente, "Mini pizzas Fiesta", racion_g=30, racion="1 minipizza", envase="caja de 9",
+                    envase_g=270, supermercado="Mercadona", categoria="cereales")
+    platano = producto(cliente, "Plátano", racion_g=110, racion="1 plátano", categoria="fruta_verdura")
+    burger = producto(cliente, "Burger Maestra", racion_g=125, racion="1 burger", supermercado="Dia")
+    picos = producto(cliente, "Picos de pan", envase="bolsa de 250 g", envase_g=250, supermercado="Dia",
+                     categoria="cereales")
+    tortilla = plato(cliente, "Mini pizza de tortilla", {"producto_id": jamon, "gramos": 45})
+    piadina = plato(cliente, "Pizza de piadina", {"producto_id": jamon, "gramos": 112})
+    casera = plato(cliente, "Pizza casera", {"producto_id": masa, "gramos": 280}, {"producto_id": queso, "gramos": 125},
+                   {"producto_id": jamon, "gramos": 225})
+    fiesta = plato(cliente, "Minipizzas", {"producto_id": mini, "gramos": 90})
+    fruta = plato(cliente, "Plátano", {"producto_id": platano, "gramos": 110})
+    desayuno = plato(cliente, "Café con leche y jamón", {"producto_id": jamon, "gramos": 90})
+
+    def dia(*tomas):
+        return [{"momento": m, "plato_id": p, "raciones": r} for m, p, r in tomas]
+    semana = [dia(("comida", tortilla, 1)),
+              dia(("comida", tortilla, 1), ("merienda", fruta, 2), ("cena", piadina, 1)),
+              dia(("comida", tortilla, 1), ("merienda", fruta, 1), ("cena", casera, 1)),
+              dia(("comida", tortilla, 1), ("merienda", fruta, 2)),
+              dia(("merienda", fruta, 2)),
+              dia(("comida", tortilla, 1), ("merienda", fruta, 1), ("cena", fiesta, 2)),
+              dia(("comida", tortilla, 1), ("cena", piadina, 1))]
+    base = [("desayuno", desayuno, 1), ("comida", tortilla, 1), ("merienda", fruta, 1)]
+    plantilla = [dia(*base, ("cena", casera, 1)), dia(*base, ("cena", fiesta, 1)), dia(*base, ("cena", casera, 1)),
+                 dia(*base, ("cena", piadina, 1)), dia(*base), dia(*base, ("cena", piadina, 1)), dia(*base)]
+    cliente.post("/api/menus", json={"nombre": "Semana base", "dias": plantilla})
+    cliente.post("/api/menus", json={"nombre": "Semana 21/12", "semana": "2026-12-21", "dias": semana})
+    for i, n in ((jamon, 3.5), (queso, 1), (masa, 1), (mini, 6), (platano, 9), (burger, 0), (picos, 0)):
+        quedan(cliente, i, n)
+    # el ticket de Mercadona de las 18:13 (de lo que no movía el plan), marcado: ese es su viaje de esta semana
+    a = cliente.post("/api/compra", json={"articulo": "Nueces", "supermercado": "Mercadona"}).json()
+    cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True})
+    return {"jamon": jamon, "queso": queso, "platano": platano, "burger": burger, "picos": picos}
+
+
+def test_caso_del_22_12(cliente, reloj):
+    reloj(MARTES)
+    caso_22_12(cliente)
+    p = plan(cliente)
+    m, d = p["Mercadona"], p["Dia"]
+    # Antes: Mercadona y Dia el jueves 24. El queso fresco y la masa se gastan en la pizza del miércoles y no hacen
+    # falta hasta la de la plantilla del lunes 28; el domingo cierra y el lunes llega: el lunes, no el jueves
+    assert (m["fecha"], m["motivo"], m["costumbre"]) == ("2026-12-28", "se acaba Masa fresca de pizza lun 28",
+                                                         "2026-12-29")
+    queso = next(x for x in m["llevar"] if x["nombre"] == "Queso fresco light")
+    assert queso["se_acaba"] == "2026-12-28" and queso["dias_restantes"] == 3.5   # la media decía el viernes
+    assert lleva(m)["Masa fresca de pizza"] == "1 × pack de 2 masas · necesitas 3 masas, tienes 1 masa"
+    # El jamón (3,5 paquetes) cubre lo que queda de semana (~2,8) y la plantilla hasta la cena del lunes 28
+    assert (d["fecha"], d["motivo"]) == ("2026-12-28", "se acaba Jamón cocido extra lun 28")
+    # Lo agotado que nada gasta no fuerza viaje ni va en «llevar»: «revisar»
+    assert {x["nombre"] for x in d["revisar"]} == {"Burger Maestra", "Picos de pan"}
+    assert not {"Burger Maestra", "Picos de pan"} & set(lleva(d))
+    assert not d["apuntados"]   # la cesta automática los añadió (agotados), pero en el plan solo se revisan
+    picos = next(a["id"] for a in cliente.get("/api/compra").json() if a["articulo"] == "Picos de pan")
+    cliente.delete(f"/api/compra/{picos}")
+    cliente.post("/api/compra", json={"articulo": "Picos de pan", "supermercado": "Dia"})
+    assert [x["articulo"] for x in plan(cliente)["Dia"]["apuntados"]] == ["Picos de pan"]   # a mano, sí
+    # Los 9 plátanos llegan hasta el miércoles 30: van en el primer viaje (lunes), no antes
+    assert "Plátano" in lleva(d) and next(x for x in d["llevar"] if x["nombre"] == "Plátano")["se_acaba"] == "2026-12-31"
+    assert not any(v["fecha"] and v["fecha"] < "2026-12-28" for v in p.values())
+
+
+def test_lo_comprado_en_el_viaje_no_adelanta_el_siguiente(cliente, reloj):
+    """El círculo: lo que manda el plan cubre hasta el viaje siguiente con su margen, así que comprado eso, el
+    siguiente viaje va por costumbre."""
+    reloj(MARTES)
+    caso_22_12(cliente)
+    reloj(datetime(2026, 12, 28, 10))   # el lunes 28, en el Mercadona y en el Dia: compra lo que dice el plan
+    for v in cliente.get("/api/compra/plan").json():
+        if v["fecha"] == "2026-12-28":
+            for x in v["llevar"]:
+                a = cliente.post(f"/api/productos/{x['producto_id']}/cesta").json()
+                cliente.patch(f"/api/compra/{a['id']}", json={"hecho": True, "supermercado": v["supermercado"]})
+    p = plan(cliente)
+    for s in ("Dia", "Mercadona"):
+        assert (p[s]["fecha"], p[s]["por"]) == ("2027-01-04", "costumbre"), p[s]

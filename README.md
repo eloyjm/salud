@@ -62,8 +62,14 @@ Al pasar un menú a la compra lo que no se gasta en esos días (un menú más le
 ## Viajes al súper (`existencias.plan_viajes`, `GET /api/compra/plan`)
 
 Regla voraz del estudio `docs/estudio-viajes-compra.md` (pasos 1-4), calculada al vuelo en cada lectura:
-- **Cuándo**: cada súper va el último día abierto antes de que se acabe lo primero que solo se compra allí (un día antes
-  si es perecedero; en los online, HSN, también los días de envío) o, si nada aprieta antes, por **costumbre**: Dia y
+- **Cuándo se acaba** cada cosa se mira toma a toma, no con la media: el menú de cada día a su hora (la semana que no
+  tiene menú, la plantilla) y el consumo extra según pasa el tiempo. Es la hora de la primera toma que ya no se cubre
+  (el queso fresco que se gasta en la pizza del miércoles no se acaba hasta la siguiente pizza, aunque la media diga
+  el viernes).
+- **Cuándo**: cada súper va el último día abierto en que, comprando a mediodía, llega a tiempo lo primero que solo se
+  compra allí (lo perecedero, un día antes de que se acabe, salvo que ese día cierre y aguante hasta el siguiente día
+  abierto: lo que dura hasta el sábado no adelanta el viaje al jueves por el festivo del viernes; en los online, HSN,
+  también los días de envío) o, si nada aprieta antes, por **costumbre**: Dia y
   Mercadona cada 7 días, Mas cada 14, HSN solo cuando hace falta (perfil: `cadencia_compra` y `envio_dias`,
   `{súper: días}`), desde la última compra allí (al marcar algo comprado se apunta en `ultimas_compras`; sin ninguna,
   desde hoy). Cierran los domingos, los festivos nacionales y Jueves y Viernes Santo (lista fija en el código); el 24 y
@@ -71,13 +77,16 @@ Regla voraz del estudio `docs/estudio-viajes-compra.md` (pasos 1-4), calculada a
 - **Dónde**: `supermercado` es el preferido y `alternativos` los otros posibles (los panecillos, Dia o Mercadona; las
   nueces, Mercadona o Dia); lo «donde sea» vale en Dia, Mercadona o Mas. Van al primer viaje que llegue a tiempo (si
   empatan, al preferido); si ninguno llega, adelantan el de su preferido (o el más cercano).
-- **Qué y cuánto**: en cada viaje va lo que no aguanta hasta el siguiente (fecha + cadencia) y lo agotado; la cantidad
-  cubre hasta ese siguiente viaje y nada más (un ciclo: la cadencia de su súper; en el Mas, 14 días), aunque dure
+- **Qué y cuánto**: en cada viaje va lo que no aguanta hasta el siguiente (fecha + cadencia); lo agotado que nada
+  gasta (ni el menú ni el extra) no fuerza viaje ni se lleva: sale en «revisar». La cantidad cubre hasta ese siguiente
+  viaje con su margen (el día de lo perecedero y el envío), para que lo comprado no haga adelantar ese viaje, y nada más
+  (un ciclo: la cadencia de su súper; en el Mas, 14 días), aunque dure
   mucho: la despensa no es ilimitada. **Acopio** solo si se marca por producto: `acopio_ciclos` (1 por defecto; 2 o 3:
   para tantos viajes), en la hoja del producto («Se compra para») o con el `PATCH`/`PUT` del producto (Jarvis, en
   `despensa` → `producto`); hoy, la passata (2). Nunca más de su vida útil: `vida_util_dias` por producto o, sin él,
   por categoría (fruta_verdura, lacteos, proteina y otros 7; cereales 60; snacks y bebidas 90; salsas 180); por debajo
-  de 30 días es perecedero (se va un día antes de que se acabe). Es la misma cuenta que la lista de la compra.
+  de 30 días es perecedero (se va un día antes de que se acabe; el día de margen puede pasarse de su vida útil). Es la
+  misma cuenta que la lista de la compra.
 - En la app, la pestaña Compra tiene una línea por súper encima de la lista (y la fecha junto a cada súper de la lista).
 
 ## Cómo está hecho
@@ -137,9 +146,10 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   «mañana», «jue 24»), `dias` (desde hoy), `online`, `por` (`se_acaba` o `costumbre`), `adelantado` (antes de lo que
   tocaba por costumbre), `motivo` («se acaba Leche vie 25; jue 24 cierra»), `nota` («horario reducido» o null),
   `costumbre` y `siguiente` (fechas), `llevar` [{`producto_id`, `nombre`, `cantidad` (como en la lista), `estado`,
-  `dias_restantes`, `se_acaba`, `en_cesta`, `acopio_ciclos`, `movil`}], `revisar` [{`producto_id`, `nombre`}] (sin
-  existencias: «revisa si queda») y `apuntados` [{`id`, `articulo`, `cantidad`}] (lo pendiente de la lista de ese súper
-  que no es de `llevar`; lo «donde sea», en el primer viaje). Para saber si un viaje se ha adelantado, se compara su
+  `dias_restantes` (la media), `se_acaba` (el día de la primera toma que no se cubre, mirando el menú día a día), `en_cesta`,
+  `acopio_ciclos`, `movil`}], `revisar` [{`producto_id`, `nombre`}] (sin existencias, o agotado sin que nada lo gaste:
+  «revisa si queda»; no fuerza viaje) y `apuntados` [{`id`, `articulo`, `cantidad`}] (lo pendiente de la lista de ese súper
+  que no es de `llevar` ni lo que la despensa añadió sola y está en `revisar`; lo «donde sea», en el primer viaje). Para saber si un viaje se ha adelantado, se compara su
   `fecha` con la de la lectura anterior.
 - Suplementos: `GET|POST /api/suplementos`, `PUT|DELETE /api/suplementos/<id>`, `GET /api/suplementos/dia?f`,
   `PUT|DELETE /api/suplementos/<id>/tomas/<fecha>`, `GET /api/suplementos/constancia?dias`

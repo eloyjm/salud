@@ -18,17 +18,21 @@
   se lee (`ver`): baja al consumir, sube si el menú pide más y, si ya hay de sobra, la línea se queda marcada «ya no
   hace falta» (no se borra). Lo comprado no se toca; sin existencias o sin consumo no hay cuenta y la línea se queda
   como esté.
-- Viajes (`plan_viajes`, regla voraz de docs/estudio-viajes-compra.md): cada súper va el último día abierto antes de que
-  se acabe lo primero que solo se compra allí (menos un día si es perecedero, y los días de envío si es online) o, si
-  nada aprieta antes, por costumbre (`CADENCIA` desde la última compra allí; sin compras, desde hoy). Lo que se puede
-  comprar en varios (`supermercado` preferido + `alternativos`, o «donde sea») va al primer viaje que llegue a tiempo
-  (si empatan, al preferido); si ninguno llega, aprieta el de su preferido (o el más cercano). En cada viaje se lleva lo
-  que no aguanta hasta el siguiente (fecha + cadencia), para cubrir hasta ese siguiente (un ciclo: la cadencia de su
-  súper; el Mas, 14 días), y como mucho su vida útil. Solo lo marcado de acopio (`acopio_ciclos`, 1 por defecto: la
-  despensa no es ilimitada) se compra para más ciclos. La agenda no cuenta: valen todos los días salvo domingos y `CERRADO`.
+- Viajes (`plan_viajes`, regla voraz de docs/estudio-viajes-compra.md): cuándo se acaba cada cosa se mira toma a toma
+  (`agotamientos`: el menú de cada día, o la plantilla, a su hora, y el extra según pasa el tiempo; no la media), y
+  cada súper va el último día abierto en que llega a tiempo lo primero que solo se compra allí (comprado a mediodía,
+  `HORA_COMPRA`; lo perecedero, el día antes de que se acabe salvo que ese día cierre y aguante hasta el siguiente
+  abierto; lo online, con sus días de envío) o, si nada aprieta antes, por costumbre (`CADENCIA` desde la última
+  compra allí, que se apunta al marcar algo comprado; sin compras, desde hoy). Lo que se puede comprar en varios
+  (`supermercado` preferido + `alternativos`, o «donde sea») va al primer viaje que llegue a tiempo (si empatan, al
+  preferido); si ninguno llega, aprieta el de su preferido (o el más cercano). En cada viaje se lleva lo que no aguanta
+  hasta el siguiente (fecha + cadencia), para cubrir hasta ese siguiente con su margen (un ciclo: la cadencia de su
+  súper, el Mas 14 días, y como mucho su vida útil; más el día de margen de lo perecedero y el envío): así lo comprado
+  no hace adelantar el viaje siguiente. Solo lo marcado de acopio (`acopio_ciclos`, 1 por defecto: la despensa no es
+  ilimitada) se compra para más ciclos. Lo agotado que nada gasta no fuerza viaje ni se lleva: sale en «revisar». La
+  agenda no cuenta: valen todos los días salvo domingos y `CERRADO`.
 """
 import json
-import math
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
@@ -52,6 +56,8 @@ FISICOS = ("Dia", "Mercadona", "Mas")   # a los que se va; lo «donde sea» se c
 CADENCIA = {"Dia": 7, "Mercadona": 7, "Mas": 14, "HSN": None}   # días entre viajes por costumbre (perfil: cadencia_compra)
 ENVIO = {"HSN": 3}   # los online: días de envío, que se piden de antes (perfil: envio_dias)
 HORIZONTE = 14       # lo que mira el plan: un pedido sin costumbre (HSN) que no hace falta en estos días no sale
+VENTANA = 35         # días en que se mira, toma a toma, cuándo se acaba cada cosa (lo más lejos: el siguiente del Mas)
+HORA_COMPRA = 12     # se compra a mediodía: llega a tiempo para lo que se acaba a partir de esa hora
 # Días que aguanta un producto una vez comprado, si no tiene los suyos (`vida_util_dias`); nunca se compra para más.
 # Por debajo de PERECEDERO días es perecedero: se va un día antes de que se acabe
 VIDA_UTIL = {"fruta_verdura": 7, "lacteos": 7, "proteina": 7, "otros": 7, "cereales": 60, "salsas": 180,
@@ -99,8 +105,9 @@ def en_unidad(p: dict, gramos: float | None) -> float | None:
 
 
 # --- consumo -----------------------------------------------------------------------------------------------------
-def uso_del_menu(c, desde: datetime, hasta: datetime, productos: dict[int, dict]) -> dict[int, float]:
-    """Gramos de cada producto que el menú gasta en las tomas de después de `desde` y hasta `hasta`."""
+def tomas_del_menu(c, desde: datetime, hasta: datetime, productos: dict[int, dict]) -> list[tuple[datetime, dict[int, float]]]:
+    """Las tomas del menú de después de `desde` y hasta `hasta`, por hora: cuándo y cuántos gramos gasta de cada
+    producto (sin el ajuste)."""
     platos = {f["id"]: json.loads(f["ingredientes"]) for f in c.execute("SELECT id, ingredientes FROM platos")}
     por_semana, plantilla = {}, []
     for f in c.execute("SELECT semana, dias FROM menus ORDER BY id"):
@@ -108,18 +115,56 @@ def uso_del_menu(c, desde: datetime, hasta: datetime, productos: dict[int, dict]
             por_semana.setdefault(f["semana"], json.loads(f["dias"]))   # el primero, como en la pantalla del menú
         else:
             plantilla = json.loads(f["dias"])
-    uso: dict[int, float] = {}
+    tomas = []
     for n in range((hasta.date() - desde.date()).days + 1):
         dia: date = desde.date() + timedelta(days=n)
         menu = por_semana.get((dia - timedelta(days=dia.weekday())).isoformat(), plantilla)
         for t in menu[dia.weekday()] if dia.weekday() < len(menu) else []:
-            if not desde < datetime.combine(dia, time(HORAS[t["momento"]])) <= hasta:
+            cuando = datetime.combine(dia, time(HORAS[t["momento"]]))
+            if not desde < cuando <= hasta:
                 continue
+            gasta: dict[int, float] = {}
             for ing in platos.get(t.get("plato_id"), []):
                 p = productos.get(ing.get("producto_id"))
                 if p and ing.get("comprar") is not False:
-                    uso[p["id"]] = uso.get(p["id"], 0) + (gramos_ingrediente(ing, p) or 0) * t.get("raciones", 1)
+                    gasta[p["id"]] = gasta.get(p["id"], 0) + (gramos_ingrediente(ing, p) or 0) * t.get("raciones", 1)
+            tomas.append((cuando, gasta))
+    return sorted(tomas, key=lambda x: x[0])
+
+
+def uso_del_menu(c, desde: datetime, hasta: datetime, productos: dict[int, dict]) -> dict[int, float]:
+    """Gramos de cada producto que el menú gasta en las tomas de después de `desde` y hasta `hasta`."""
+    uso: dict[int, float] = {}
+    for _, gasta in tomas_del_menu(c, desde, hasta, productos):
+        for i, g in gasta.items():
+            uso[i] = uso.get(i, 0) + g
     return uso
+
+
+def agotamientos(c, ahora: datetime, productos: dict[int, dict]) -> dict[int, datetime | None]:
+    """Cuándo se acaba cada producto, toma a toma: el menú de cada día (o la plantilla) a su hora y el consumo extra
+    según pasa el tiempo, por su ajuste. Es la hora de la primera toma que ya no se cubre (o en la que el extra deja
+    de tener), None si no se acaba en `VENTANA` días o no hay existencias."""
+    fin = ahora + timedelta(days=VENTANA)
+    tomas = [*tomas_del_menu(c, ahora, fin, productos), (fin, {})]
+    agota: dict[int, datetime | None] = {}
+    for p in productos.values():
+        quedan, desde, agota[p["id"]] = p["existencias_g"], ahora, None
+        if quedan is None:
+            continue
+        extra = p["consumo_extra_g"] / 7 * p["ajuste"]   # gramos al día
+        for cuando, gasta in tomas:
+            dias = (cuando - desde) / timedelta(days=1)
+            if extra and quedan - extra * dias < -.5:
+                agota[p["id"]] = desde + timedelta(days=max(0, quedan) / extra)
+                break
+            quedan, desde = quedan - extra * dias, cuando
+            g = gasta.get(p["id"], 0) * p["ajuste"]
+            if g and quedan - g < -.5:   # medio gramo: lo que se pierde redondeando
+                agota[p["id"]] = cuando
+                break
+            quedan -= g
+    return agota
 
 
 def _gasto(p: dict, uso: dict[int, float], dias: float) -> float:
@@ -247,19 +292,35 @@ def viaje_hecho(c, ahora: datetime, super_: str | None) -> None:
                   "SET fecha = max(fecha, excluded.fecha)", (super_, ahora.date().isoformat()))
 
 
-def _planificar(c, ahora: datetime, productos: dict[int, dict], vistas: dict[int, dict]) -> dict[str, dict]:
+def _planificar(c, ahora: datetime, productos: dict[int, dict], vistas: dict[int, dict],
+                agota: dict[int, datetime | None]) -> dict[str, dict]:
     """El próximo viaje a cada súper y qué productos van en él (regla voraz, ver el docstring del módulo)."""
     hoy = ahora.date()
     cadencia, envio, ultimas = _ajustes_compra(c)
     supers = [*FISICOS, *(s for s in cadencia if s not in FISICOS)]
 
-    def margen(p: dict, s: str) -> int:
-        return (1 if perecedero(p) else 0) + envio.get(s, 0)
+    def ultimo_abierto(dia: date, s: str) -> date:
+        while dia > hoy and not abierto(dia, s):
+            dia -= timedelta(days=1)
+        return dia
+
+    def tope(p: dict, s: str) -> date | None:
+        """El último día en que comprarlo en `s` llega a tiempo: comprado a mediodía (y con su envío, si es online)
+        antes de que se acabe."""
+        if not agota[p["id"]]:
+            return None
+        cuando = agota[p["id"]] - timedelta(days=envio.get(s, 0))
+        return max(hoy, cuando.date() - timedelta(days=cuando.time() < time(HORA_COMPRA)))
 
     def limite(p: dict, s: str) -> date | None:
-        """El último día en que comprarlo en `s` llega a tiempo."""
-        dias = vistas[p["id"]]["dias_restantes"]
-        return None if dias is None else hoy + timedelta(days=max(0, math.floor(dias - margen(p, s))))
+        """El día en que hay que ir a por él: lo perecedero, el día antes de que se acabe; si ese día `s` cierra, el
+        último en que llega a tiempo (que lo que aguanta hasta el sábado no adelante el viaje al jueves por el
+        festivo del viernes)."""
+        if not (dia := tope(p, s)):
+            return None
+        antes = max(hoy, (agota[p["id"]] - timedelta(days=envio.get(s, 0))).date() - timedelta(days=1)) \
+            if perecedero(p) else dia
+        return antes if abierto(antes, s) else ultimo_abierto(dia, s)
 
     def viaje(s: str, fijos: list[dict]) -> dict:
         aprietan = sorted((lim, p["nombre"], p["id"], p) for p in fijos if (lim := limite(p, s)))
@@ -267,26 +328,25 @@ def _planificar(c, ahora: datetime, productos: dict[int, dict], vistas: dict[int
         costumbre = max(hoy, (ultimas[s] if s in ultimas else hoy) + timedelta(days=cad)) if cad else None
         lim, causa = (aprietan[0][0], aprietan[0][3]) if aprietan else (None, None)
         por_limite = lim is not None and (costumbre is None or lim < costumbre)
-        objetivo = lim if por_limite else costumbre
+        objetivo = tope(causa, s) if por_limite else costumbre
         if objetivo is None or objetivo > hoy + timedelta(days=HORIZONTE):
             return {"supermercado": s, "fecha": None, "online": s in ENVIO, "por": None, "adelantado": False,
                     "costumbre": costumbre, "siguiente": None, "motivo": f"sin prisa: nada se acaba en {HORIZONTE} días",
                     "nota": None}
-        fecha = objetivo
-        while fecha > hoy and not abierto(fecha, s):
-            fecha -= timedelta(days=1)
+        fecha = lim if por_limite else ultimo_abierto(objetivo, s)
         while not abierto(fecha, s):   # hoy cierra: el primero que abra
             fecha += timedelta(days=1)
         if por_limite:
-            se_acaba = hoy + timedelta(days=math.floor(vistas[causa["id"]]["dias_restantes"]))
-            motivo = f"se acaba {causa['nombre']} {fecha_corta(se_acaba, hoy)}"
+            motivo = f"se acaba {causa['nombre']} {fecha_corta(agota[causa['id']].date(), hoy)}"
             if envio.get(s):
                 motivo += f" (envío ~{envio[s]} días)"
         else:
             motivo = f"costumbre: cada {cad} días" + (
                 f" (última compra {fecha_corta(ultimas[s], hoy)})" if s in ultimas and ultimas[s] < hoy else "")
-        if fecha != objetivo:
-            motivo += f"; {fecha_corta(objetivo, hoy)} cierra"
+        cierra = next((d for n in range(1, (objetivo - fecha).days + 1)
+                       if not abierto(d := fecha + timedelta(days=n), s)), None)
+        if cierra:
+            motivo += f"; {fecha_corta(cierra, hoy)} cierra"
         return {"supermercado": s, "fecha": fecha, "online": s in ENVIO, "por": "se_acaba" if por_limite else "costumbre",
                 "adelantado": por_limite and costumbre is not None, "costumbre": costumbre,
                 "siguiente": fecha + timedelta(days=cad or HORIZONTE), "motivo": motivo,
@@ -320,46 +380,50 @@ def _planificar(c, ahora: datetime, productos: dict[int, dict], vistas: dict[int
         v["llevar"], v["revisar"] = [], []
         if not v["fecha"]:
             continue
-        for i in v["productos"]:   # lo que no aguanta hasta el viaje siguiente (y lo agotado aunque no se gaste)
+        for i in v["productos"]:   # lo que no aguanta hasta el viaje siguiente
             p, vista = productos[i], vistas[i]
-            if vista["estado"] == "sin_datos":
-                v["revisar"].append(i)
-            elif vista["estado"] == "agotado" or (lim := limite(p, s)) and lim < v["siguiente"]:
+            if vista["estado"] == "sin_datos" or vista["estado"] == "agotado" and not agota[i]:
+                v["revisar"].append(i)   # sin contar, o a cero sin que nada lo gaste: que lo mire, no fuerza nada
+            elif (lim := limite(p, s)) and lim < v["siguiente"]:
                 v["llevar"].append(i)
-        v["llevar"].sort(key=lambda i: (vistas[i]["dias_restantes"] is None, vistas[i]["dias_restantes"] or 0))
+        v["llevar"].sort(key=lambda i: (agota[i], productos[i]["nombre"]))
+        v["se_acaba"] = {i: agota[i] for i in v["llevar"]}
     return viajes
 
 
-def _gasto_hasta(c, ahora: datetime, productos: dict[int, dict], dias: dict[int, float]) -> dict[int, float]:
-    """Gramos que gasta cada producto desde ahora hasta `dias[id]` días después: menú y extra, por su ajuste."""
+def _gasto_hasta(c, ahora: datetime, productos: dict[int, dict], hasta: dict[int, datetime]) -> dict[int, float]:
+    """Gramos que gasta cada producto desde ahora hasta `hasta[id]`: menú y extra, por su ajuste."""
     gasto, usos = {}, {}
-    for i, n in dias.items():
-        if n not in usos:
-            usos[n] = uso_del_menu(c, ahora, ahora + timedelta(days=n), productos)
-        gasto[i] = _gasto(productos[i], usos[n], n)
+    for i, fin in hasta.items():
+        if fin not in usos:
+            usos[fin] = uso_del_menu(c, ahora, fin, productos)
+        gasto[i] = _gasto(productos[i], usos[fin], (fin - ahora) / timedelta(days=1))
     return gasto
 
 
 def _necesidades(c, ahora: datetime, productos: dict[int, dict], viajes: dict[str, dict]) -> dict[int, float]:
     """Gramos que hay que tener de cada producto: lo que se gasta hasta el viaje siguiente al próximo de su súper (un
-    ciclo; `acopio_ciclos` si está marcado de acopio), y como mucho su vida útil después del viaje."""
-    hoy, dias = ahora.date(), {}
+    ciclo; `acopio_ciclos` si está marcado de acopio; como mucho su vida útil), y con su margen (un día lo perecedero
+    y el envío lo online), comprado a mediodía. Así lo que se compra en un viaje no hace ir antes del siguiente."""
+    hoy, envio, hasta = ahora.date(), _ajustes_compra(c)[1], {}
     for v in viajes.values():
-        hasta = ((v["fecha"] or hoy) - hoy).days
-        ciclo = ((v["siguiente"] - v["fecha"]).days if v["fecha"] else HORIZONTE)
+        fecha = v["fecha"] or hoy
+        ciclo = (v["siguiente"] - fecha).days if v["fecha"] else HORIZONTE
         for i in v["productos"]:
             p = productos[i]
-            dias[i] = hasta + min(p["acopio_ciclos"] * ciclo, vida_util(p))
-    return _gasto_hasta(c, ahora, productos, dias)
+            dias = min(p["acopio_ciclos"] * ciclo, vida_util(p)) + perecedero(p) + envio.get(v["supermercado"], 0)
+            hasta[i] = max(ahora, datetime.combine(fecha + timedelta(days=dias), time(HORA_COMPRA)))
+    return _gasto_hasta(c, ahora, productos, hasta)
 
 
 def _calcular(c, ahora: datetime) -> tuple[dict[int, dict], dict[int, dict], dict[str, dict], dict[int, float]]:
     """Productos al día, sus vistas, el plan de viajes y lo que hace falta de cada uno (sin commit)."""
     productos = poner_al_dia(c, ahora)
     semana = uso_semana(c, ahora, productos)
+    agota = agotamientos(c, ahora, productos)
     cesta = {f[0] for f in c.execute("SELECT producto_id FROM compra WHERE hecho = 0")}
     vistas = {i: _vista(p, semana[i], i in cesta) for i, p in productos.items()}
-    viajes = _planificar(c, ahora, productos, vistas)
+    viajes = _planificar(c, ahora, productos, vistas, agota)
     return productos, vistas, viajes, _necesidades(c, ahora, productos, viajes)
 
 
@@ -412,10 +476,12 @@ def plan_viajes(c, ahora: datetime) -> list[dict]:
     hoy = ahora.date()
     orden = sorted(viajes.values(), key=lambda v: (v["fecha"] or date.max, v["supermercado"] not in FISICOS))
     llevados = {i for v in orden for i in v["llevar"]}
+    revisados = {i for v in orden for i in v["revisar"]}   # lo que la despensa añadió sola, ahí y no también aquí
     primero = next((v["supermercado"] for v in orden if v["fecha"] and v["supermercado"] in FISICOS), None)
     apuntados: dict[str, list] = {}
     for f in c.execute("SELECT * FROM compra WHERE hecho = 0 ORDER BY articulo"):
-        if f["producto_id"] in llevados or (f["cantidad"] or "").startswith(YA_NO):
+        if f["producto_id"] in llevados or (f["cantidad"] or "").startswith(YA_NO) or \
+                f["producto_id"] in revisados and f["origen"] == "despensa":
             continue
         apuntados.setdefault(f["supermercado"] or primero, []).append(
             {"id": f["id"], "articulo": f["articulo"], "cantidad": f["cantidad"]})
@@ -423,19 +489,18 @@ def plan_viajes(c, ahora: datetime) -> list[dict]:
     def fecha(d: date | None) -> str | None:
         return d.isoformat() if d else None
 
-    def lleva(i: int) -> dict:
+    def lleva(i: int, viaje: dict) -> dict:
         p, v = productos[i], vistas[i]
-        dias = v["dias_restantes"]
         return {"producto_id": i, "nombre": p["nombre"], "cantidad": _a_comprar(p, necesita[i]),
-                "estado": v["estado"], "dias_restantes": dias, "en_cesta": v["en_cesta"],
-                "se_acaba": fecha(hoy + timedelta(days=math.floor(dias))) if dias is not None else None,
+                "estado": v["estado"], "dias_restantes": v["dias_restantes"], "en_cesta": v["en_cesta"],
+                "se_acaba": fecha(viaje["se_acaba"][i].date()),
                 "acopio_ciclos": p["acopio_ciclos"], "movil": len(supers_de(p)) > 1}
     return [{"supermercado": v["supermercado"], "fecha": fecha(v["fecha"]),
              "cuando": fecha_corta(v["fecha"], hoy) if v["fecha"] else None,
              "dias": (v["fecha"] - hoy).days if v["fecha"] else None, "online": v["online"], "por": v["por"],
              "adelantado": v["adelantado"], "motivo": v["motivo"], "nota": v["nota"],
              "costumbre": fecha(v["costumbre"]), "siguiente": fecha(v["siguiente"]),
-             "llevar": [lleva(i) for i in v["llevar"]],
+             "llevar": [lleva(i, v) for i in v["llevar"]],
              "revisar": [{"producto_id": i, "nombre": productos[i]["nombre"]} for i in v["revisar"]],
              "apuntados": apuntados.get(v["supermercado"], []) if v["fecha"] else []}
             for v in orden]

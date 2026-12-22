@@ -321,8 +321,9 @@ def test_pasa_a_la_compra_con_3_dias(cliente, reloj):
     assert quedan(cliente, m, 6)["estado"] == "poco"
     [a] = cliente.get("/api/compra").json()
     # «donde sea» sin viaje que llegue a tiempo: aprieta el del Dia, el miércoles 16 (se acaba el jueves, menos un día
-    # de margen); cubre hasta el siguiente, una semana después: 9 días × 2 = 18 − 6
-    assert a["producto_id"] == m and a["cantidad"].startswith("12 ")
+    # de margen); cubre hasta el siguiente, una semana después, y su día de margen (el jueves 24 a mediodía, para que
+    # no haga adelantar ese viaje): 10 días y 4 h × 2 = 21 − 6
+    assert a["producto_id"] == m and a["cantidad"].startswith("15 ")
 
 
 def test_la_compra_se_rehace_al_leerla(cliente, reloj):
@@ -362,9 +363,10 @@ def test_la_compra_se_rehace_al_leerla(cliente, reloj):
     cliente.put(f"/api/menus/{m}", json={"nombre": "Menú", "semana": "2026-12-14", "dias": [
         [{"momento": "desayuno", "plato_id": tortilla, "raciones": 3}]] * 7})
     assert lista()["Huevos"] == ("1 × media docena · necesitas 12 huevos, tienes 6 huevos", True)
-    # y el consumo fuera del menú también cuenta: 7 a la semana → 19 con 6 → 3 medias docenas (13 / 6 = 2,2)
+    # y el consumo fuera del menú también cuenta: 7 a la semana, hasta el sábado siguiente y su día de margen (8 días
+    # y 4 h) → 21 con 6 → 3 medias docenas (15 / 6 = 2,5)
     cliente.patch(f"/api/productos/{huevos}", json={"consumo_extra_semanal": 7})
-    assert lista()["Huevos"][0] == "3 × media docena · necesitas 19 huevos, tienes 6 huevos"
+    assert lista()["Huevos"][0] == "3 × media docena · necesitas 21 huevos, tienes 6 huevos"
     # Lo comprado no se toca: suma lo que decía la línea al marcarla y se queda con ese texto
     texto = "2 × pack de 4 · necesitas 6 yogures, tienes 1 yogur"             # 3 el sábado y el domingo
     assert lista()["Yogur +Proteínas"] == (texto, True)
