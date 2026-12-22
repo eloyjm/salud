@@ -1,5 +1,9 @@
 # Estudio: cuándo ir a cada supermercado (encargo 44)
 
+**Pasos 1-4 implementados (encargo 45, 22/12/2026)**: ver «Viajes al súper» en el README. Decisiones de Eloy: cadencia
+Dia 7, Mercadona 7, Mas 14 y HSN por envío; panecillos en Mercadona o Dia y nueces con dos súper; aviso de Jarvis por
+viaje en lugar del de `cesta_auto` (lado jarvis, encargo aparte); la agenda no interviene. El paso 5 queda fuera.
+
 Solo análisis, sin implementar. Petición de Eloy (22/12/2026): menos viajes sin quedarse sin cosas. Se apoya en lo que
 ya hay en `app/existencias.py` (encargo 43: cantidades en envases calculadas en vivo).
 

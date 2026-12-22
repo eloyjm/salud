@@ -314,13 +314,15 @@ def test_existencias_en_envases(cliente, reloj):
 
 
 def test_pasa_a_la_compra_con_3_dias(cliente, reloj):
-    """Con 3 días o menos queda «poco» y va a la compra con lo que falta para la semana."""
+    """Con 3 días o menos queda «poco» y va a la compra con lo que falta hasta el viaje siguiente."""
     m = producto(cliente, "Mandarina", racion_g=80, racion="1 mandarina")
     cliente.patch(f"/api/productos/{m}", json={"consumo_extra_semanal": 14})   # 2 al día
     assert quedan(cliente, m, 7)["estado"] == "ok"                               # 3,5 días
     assert quedan(cliente, m, 6)["estado"] == "poco"
     [a] = cliente.get("/api/compra").json()
-    assert a["producto_id"] == m and a["cantidad"].startswith("8 ")              # 14 para 7 días − 6
+    # «donde sea» sin viaje que llegue a tiempo: aprieta el del Dia, el miércoles 16 (se acaba el jueves, menos un día
+    # de margen); cubre hasta el siguiente, una semana después: 9 días × 2 = 18 − 6
+    assert a["producto_id"] == m and a["cantidad"].startswith("12 ")
 
 
 def test_la_compra_se_rehace_al_leerla(cliente, reloj):

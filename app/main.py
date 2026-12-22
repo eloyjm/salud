@@ -25,7 +25,8 @@ ESTATICOS = RAIZ / "static"
 DATOS = Path(os.environ.get("SALUD_DATOS", RAIZ / "datos"))
 ZONA = ZoneInfo("Europe/Madrid")
 PERFIL_CAMPOS = {"nacimiento", "sexo", "altura_cm", "actividad", "objetivo", "ritmo_kg_semana", "dias_entreno",
-                 "dias_hyrox", "kcal_gym", "kcal_hyrox", "proteina_g_kg", "grasa_g_kg", "notas"}
+                 "dias_hyrox", "kcal_gym", "kcal_hyrox", "proteina_g_kg", "grasa_g_kg", "notas", "cadencia_compra",
+                 "envio_dias"}
 
 app = FastAPI(title="Salud", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -49,6 +50,10 @@ def _bd() -> sqlite3.Connection:
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
     return c
+
+
+with closing(_bd()) as _c:
+    existencias.migrar(_c)
 
 
 def _ahora() -> datetime:
@@ -220,6 +225,11 @@ def cambiar_perfil(cambios: dict):
     for campo in ("kcal_gym", "kcal_hyrox"):
         if cambios.get(campo) is not None and not (isinstance(cambios[campo], (int, float)) and 0 <= cambios[campo] <= 2000):
             raise HTTPException(400, f"{campo}: kcal activas de una sesión, de 0 a 2000")
+    for campo, maximo in (("cadencia_compra", 60), ("envio_dias", 30)):   # {súper: días}; null, el de siempre
+        if campo in cambios and not (isinstance(cambios[campo], dict) and all(
+                s in existencias.CADENCIA and (d is None or isinstance(d, int) and 1 <= d <= maximo)
+                for s, d in cambios[campo].items())):
+            raise HTTPException(400, f"{campo}: {{súper: días de 1 a {maximo}}}, súper de {', '.join(existencias.CADENCIA)}")
     if cambios.get("actividad") and cambios["actividad"] not in calculos.FACTORES:
         raise HTTPException(400, f"actividad: {', '.join(calculos.FACTORES)}")
     if cambios.get("objetivo") and cambios["objetivo"] not in calculos.RITMOS:
