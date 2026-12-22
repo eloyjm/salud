@@ -97,6 +97,7 @@ Regla voraz del estudio `docs/estudio-viajes-compra.md` (pasos 1-4), calculada a
 | `app/cocina.py` | Gustos, despensa (con Open Food Facts por código de barras), platos, menús, lista de la compra y probados |
 | `app/existencias.py` | Lo que queda de cada producto, lo que dura según el menú, las alertas, la cesta y lo que suma cada compra |
 | `docs/estudio-viajes-compra.md` | Estudio para planificar cuándo ir a cada supermercado (pasos 1-4 hechos: «Viajes al súper») |
+| `docs/rediseno-compra.md` | Análisis (sin implementar, encargo 51): una sola cuenta para despensa, lista y viajes |
 | `app/cantidades.py` | Cantidades escritas («4 × paquete de 225 g», «medio paquete», «2 yogures») a gramos y al revés |
 | `app/suplementos.py` | Suplementos (dosis, momento, todos los días o solo de entreno) y sus tomas diarias |
 | `app/entrenos.py` | Las sesiones de openGym (token de solo lectura `SALUD_OPENGYM_TOKEN` en `~/.config/salud/salud.env`): días de entreno reales, series por músculo |
