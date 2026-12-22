@@ -732,7 +732,10 @@ def migrar(c, ahora: datetime) -> list[str]:
     (con `ajuste`) y apunta un recuento inicial por producto con existencias; `ajuste` ≠ 1 pasa al extra;
     `ultimas_compras` → viajes hechos y uno pendiente por súper (última + cadencia); de `compra` se va lo calculado
     (de la despensa, de un menú o «ya no hace falta») y lo comprado (a movimientos); se quitan `cesta_auto`,
-    `existencias_motivo`, `ajuste`, `acopio_ciclos` y `ultimas_compras`. Devuelve los avisos."""
+    `existencias_motivo`, `ajuste`, `acopio_ciclos` y `ultimas_compras`. Devuelve los avisos.
+
+    Todo va en una sola transacción (en SQLite el ALTER/DROP también): si algo falla a medias no queda nada hecho y
+    el siguiente arranque la repite entera; ya hecha (sin `cesta_auto`), no hace nada."""
     columnas = {f["name"] for f in c.execute("PRAGMA table_info(productos)")}
     if "cesta_auto" not in columnas:
         return []
@@ -745,7 +748,7 @@ def migrar(c, ahora: datetime) -> list[str]:
         for p in productos.values():
             if p["existencias_g"] is None:
                 continue
-            desde = datetime.fromisoformat(p["ultima_actualizacion"])
+            desde = datetime.fromisoformat(p["ultima_actualizacion"] or cuando)
             if desde < ahora:
                 if p["ultima_actualizacion"] not in usos:
                     usos[p["ultima_actualizacion"]] = ex.uso_del_menu(c, desde, ahora, productos)
@@ -763,7 +766,9 @@ def migrar(c, ahora: datetime) -> list[str]:
                 avisos.append(f"{p['nombre']}: ajuste ×{p['ajuste']:g} pasa al consumo extra ({extra:.0f} g/semana)")
         hoy = ahora.date()
         cadencia, _ = ajustes(c)
-        ultimas = {s: date.fromisoformat(f) for s, f in c.execute("SELECT supermercado, fecha FROM ultimas_compras")}
+        hay_ultimas = c.execute("SELECT 1 FROM sqlite_master WHERE name = 'ultimas_compras'").fetchone()
+        ultimas = {s: date.fromisoformat(f) for s, f in c.execute("SELECT supermercado, fecha FROM ultimas_compras")
+                   } if hay_ultimas else {}
         hechos = {s: c.execute("INSERT INTO viajes (supermercado, fecha, hecho_en) VALUES (?, ?, ?)",
                                (s, f.isoformat(), f.isoformat())).lastrowid for s, f in ultimas.items()}
         for s in _con_cadencia(cadencia):
