@@ -186,10 +186,6 @@
   .stock b { color: var(--c); font-weight: 650; }
   .stock.sin_datos b { color: var(--suave); font-weight: 500; }
   .prod .stock { margin-top: 7px; }
-  .prod .cesta { display: block; width: 100%; margin-top: 8px; padding: 7px 4px; border-radius: 10px; border: 1px solid var(--linea); background: var(--fondo);
-                 color: var(--texto); font: inherit; font-size: 12.5px; font-weight: 600; text-align: center; }
-  .prod button.cesta { cursor: pointer; }
-  .prod span.cesta { background: var(--acento-suave); color: var(--acento); border-color: transparent; }
   .existencias { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 16px; padding: 12px 14px; margin-bottom: 14px; }
   .existencias p { margin: 4px 0 0; font-size: 13px; color: var(--suave); }
   .existencias .enlace { border: 0; background: none; color: var(--acento); font: inherit; font-size: 14px; font-weight: 600; padding: 4px 0; cursor: pointer; }
@@ -197,8 +193,6 @@
   .existencias label { display: block; font-size: 12.5px; color: var(--suave); margin-top: 10px; }
   .existencias .formu { align-items: end; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .existencias label .campo { min-width: 0; margin-top: 4px; background: var(--fondo); }
-  .existencias .acopio { font-size: 12.5px; color: var(--suave); margin-top: 10px; }
-  .existencias .acopio .rapidas { margin: 4px 0 0; }
   .paso { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; margin-top: 4px; }
   .paso button { border: 1px solid var(--linea); border-radius: 12px; background: var(--fondo); color: var(--texto); font-size: 20px; cursor: pointer; }
   .paso .campo { margin: 0 !important; }
@@ -316,8 +310,18 @@
 .rejilla-fotos span { font-size: 11px; color: #555; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
 .rejilla-fotos .cargando { opacity: .4; }
 .toma .porcion, #comidas .porcion { display: block; font-size: 13px; font-weight: 600; color: var(--acento); margin-top: 2px; }
-#compra h3 { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--texto); margin: 20px 0 6px; }
-#compra h3:first-child { margin-top: 0; }
+#compra .viaje h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 17px; color: var(--texto); margin: 0 0 2px; }
+#compra .viaje h2 .cuando { font-weight: 650; color: var(--acento); white-space: nowrap; font-size: 15px; }
+#compra .viaje h2 .cuando.pronto { color: var(--falta); }
+#compra .viaje.calma h2, #compra .viaje.calma h2 .cuando { color: var(--suave); }
+#compra .viaje .info { font-size: 13px; color: var(--suave); margin: 0 0 6px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+#compra .viaje .info .enlace { margin-left: auto; }
+#compra .viaje .aviso { font-size: 13px; background: var(--acento-suave); border-radius: 10px; padding: 8px 10px; margin: 8px 0 0; }
+#compra .roturas p { margin: 6px 0; font-size: 14px; }
+#compra .etq-est { font-size: 11px; font-weight: 600; color: var(--suave); border: 1px solid var(--linea); border-radius: 6px; padding: 0 4px; margin-left: 6px; }
+#compra .deshacer { border: 0; background: none; color: var(--suave); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; margin-left: 8px; }
+.nota-compra { font-size: 13px; color: var(--suave); margin: 10px 0 0; }
+#compra .enlace { border: 0; background: none; color: var(--acento); font: inherit; font-size: 13px; font-weight: 600; padding: 2px 0; cursor: pointer; }
 #compra details.comprado { margin-top: 18px; }
 #compra details.comprado summary { font-size: 15px; font-weight: 600; color: var(--suave); cursor: pointer; padding: 6px 0; }
 #compra details.comprado summary small { font-weight: 400; margin-left: 6px; }
@@ -326,19 +330,6 @@
   border-radius: 99px; padding: 1px 9px; margin-top: 4px; cursor: pointer; text-decoration: none; display: inline-block; }
 #compra .sumado.si { background: var(--acento-suave); border-color: transparent; color: var(--acento); font-weight: 600; }
 #compra .coger { max-width: 38%; white-space: normal; text-align: right; font-weight: 600; color: var(--texto); }
-#compra li.sobra .tit { color: var(--suave); }
-#compra li.sobra .coger { font-weight: 400; color: var(--suave); }
-#compra h3 .cuando { font-weight: 500; color: var(--acento); margin-left: 6px; font-size: 13px; }
-.viajes { list-style: none; margin: 0; padding: 0; }
-.viajes li { padding: 8px 0; border-top: 1px solid var(--linea); }
-.viajes li:first-child { border-top: 0; padding-top: 0; }
-.viajes .cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.viajes .super { font-weight: 650; }
-.viajes .cuando { font-weight: 600; color: var(--acento); white-space: nowrap; }
-.viajes .cuando.pronto { color: var(--falta); }
-.viajes .por, .viajes .lleva { font-size: 13px; color: var(--suave); margin-top: 2px; }
-.viajes .lleva { color: var(--texto); }
-.viajes li.calma .super, .viajes li.calma .cuando { color: var(--suave); font-weight: 500; }
 </style>
 </head>
 <body>
@@ -383,11 +374,11 @@
   <section id="p-suplementos" hidden><div id="suplementos"></div></section>
 
   <section id="p-compra" hidden>
-    <div class="tarjeta" id="viajes-tarjeta" hidden><h2>Próximos viajes</h2><ul class="viajes" id="viajes"></ul></div>
-    <div class="tarjeta"><div id="compra"></div>
-      <form class="anadir" id="anadir"><input id="articulo" placeholder="Leche, 2 bricks" autocomplete="off"
+    <div id="compra"></div>
+    <div class="tarjeta"><h2>Apuntar a mano</h2>
+      <form class="anadir" id="anadir"><input id="articulo" placeholder="Servilletas, 2 paquetes" autocomplete="off"
         enterkeyhint="done"><button class="boton">Añadir</button></form>
-      <p style="margin:12px 0 0"><button class="boton suave" id="limpiar">Quitar lo comprado</button></p></div>
+      <p class="nota-compra">Lo del menú sale solo; aquí, lo demás.</p></div>
   </section>
 
   <section id="p-progreso" hidden>
@@ -634,11 +625,6 @@ const puntosStock = (p) => {
 const nombreUnidad = (o, x = 2) => o.unidad === "envase" ? `${o.envase_palabra}${Math.abs(x - 1) < 1e-9 ? "" : o.envase_palabra.endsWith("s") ? "" : "s"}` : o.unidad;
 const conUnidad = (x, o) => o.unidad === "envase" ? `${x.toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${nombreUnidad(o, x)}`
   : o.unidad !== "ud" && x >= 1000 ? `${(x / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${o.unidad === "g" ? "kg" : "l"}` : `${d1(x)} ${o.unidad}`;
-async function aLaCesta(id) {
-  const a = await enviar(`/api/productos/${id}/cesta`, "POST").catch(() => null);
-  avisar(!a ? "No se ha podido añadir" : a.ya_estaba ? "Ya estaba en la cesta" : `En la cesta${a.cantidad ? `: ${a.cantidad.split(" · ")[0]}` : ""}`);
-  return a;
-}
 const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="" loading="lazy"></div>`
   : `<div class="img sin cat-${p.categoria || "otros"} ${clase}"><span class="ph">${CATS[p.categoria || "otros"][1]}</span></div>`;
 
@@ -697,16 +683,13 @@ function pintarRejilla() {
     : `<div class="rejilla">${vis.map((p) => `<div class="prod" role="button" tabindex="0" data-prod="${p.id}">${fotoProd(p)}<div class="info">
         <div class="nom">${esc(p.nombre)}</div><div class="mar">${esc(p.marca || CATS[p.categoria || "otros"][0])}</div>
         <div class="dat"><span><b class="num">${n(p.kcal)}</b> kcal</span>${protAlta(p) ? `<span class="etq">${n(p.proteina)} g prot</span>`
-          : `<span>${n(p.proteina)} g P</span>`}</div>${puntosStock(p)}${!seAcaba(p) ? "" : p.en_cesta ? `<span class="cesta">✓ Ya en la cesta</span>`
-          : `<button class="cesta" data-cesta="${p.id}">Añadir a la cesta</button>`}</div></div>`).join("")}</div>`;
+          : `<span>${n(p.proteina)} g P</span>`}</div>${puntosStock(p)}</div></div>`).join("")}</div>`;
 }
 $("cocina").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".prod")) e.target.click(); });
 $("cocina").addEventListener("click", (e) => {
-  const ce = e.target.closest("[data-cesta]"); if (ce) { ce.disabled = true; return aLaCesta(ce.dataset.cesta).then(pintarCocina); }
   const pr = e.target.closest("[data-prod]"); if (pr) return hojaProducto((window._productos || []).find((p) => p.id == pr.dataset.prod));
   const pl = e.target.closest("[data-plato]"); if (pl) return hojaPlato((window._platos || []).find((p) => p.id == pl.dataset.plato), +pl.dataset.raciones || null);
   const d = e.target.closest("[data-dia]"); if (d) { diaMenu = +d.dataset.dia; pintarCocina(); }
-  const c = e.target.closest("[data-a-compra]"); if (c) return pasarACompra(+c.dataset.aCompra);
 });
 
 async function pintarMenu(el) {
@@ -741,13 +724,7 @@ async function pintarMenu(el) {
         p && textoPorcion(p, t.raciones) ? `<span class="porcion">${esc(textoPorcion(p, t.raciones))}</span>` : t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
         p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span>${
         p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")}</div>`; }).join("")
-      : `<div class="tarjeta"><p class="vacio">Nada planeado este día.</p></div>`}
-    <button class="boton suave" style="width:100%" data-a-compra="${m.id}">🛒 Pasar el menú a la compra</button>`;
-}
-async function pasarACompra(id) {
-  const r = await enviar(`/api/compra/desde-menu/${id}`, "POST");
-  avisar(r && r.anadidos ? `${r.anadidos.length} cosas añadidas a la compra${r.ya_estaban ? ` (${r.ya_estaban} ya estaban)` : ""}${
-    r.cubiertos && r.cubiertos.length ? ` · ${r.cubiertos.length} ya las tienes en casa` : ""}` : "Añadido a la compra");
+      : `<div class="tarjeta"><p class="vacio">Nada planeado este día.</p></div>`}`;
 }
 
 // --- hoja inferior y apuntar --------------------------------------------------------------------------------------
@@ -788,7 +765,7 @@ function hojaProducto(p) {
   let gramos = opciones[0].g;
   abrirHoja(`<button class="tres-puntos" id="mas-prod" aria-label="Más opciones">⋯</button><div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="">`
       : CATS[p.categoria || "otros"][1]}</div><div><h2>${esc(p.nombre)}</h2><p>${[p.marca, CATS[p.categoria || "otros"][0]].filter(Boolean).map(esc).join(" · ")}</p>
-      <p>🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}${p.acopio_ciclos > 1 ? ` · acopio: ${p.acopio_ciclos} viajes` : ""}</p>
+      <p>🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}${p.va_en ? ` · va en el viaje del ${esc(fechaViaje(p.va_en.fecha))}` : ""}</p>
       ${p.racion || p.racion_g ? `<p>Ración: ${esc(racionTxt(p))}</p>` : ""}</div></div>
     <div class="acciones-prod" id="acciones-prod" hidden>
       <button id="buscar-foto"><span>🔎</span>${p.foto ? "Cambiar foto (buscar en internet)" : "Buscar foto en internet"}</button>
@@ -807,12 +784,10 @@ function hojaProducto(p) {
           [p.unidad_peso, p.unidad_peso === "ml" ? "En ml" : "En gramos"]].map(([u, t]) => `<button type="button" data-u="${u}" class="${p.unidad === u ? "activo" : ""}">${t}</button>`).join("")}</div>` : ""}
         <label>Existencias<div class="paso"><button type="button" data-paso="-1" aria-label="Quitar">−</button><div class="campo"><input id="st-quedan" type="number" inputmode="decimal"
           min="0" step="any" value="${p.existencias ?? ""}" placeholder="Cantidad"><span>${nombreUnidad(p)}</span></div><button type="button" data-paso="1" aria-label="Añadir">+</button></div></label>
-        <div class="acopio">Se compra para<div class="rapidas" id="st-acopio">${[1, 2, 3].map((k) => `<button type="button" data-k="${k}" class="${(p.acopio_ciclos || 1) === k ? "activo" : ""}">${
-          k === 1 ? "1 viaje" : `${k} viajes`}</button>`).join("")}</div></div>
         <div class="formu"><label>Consumo semanal fuera del menú<div class="campo"><input id="st-extra" type="number" inputmode="decimal" min="0" step="any" value="${p.consumo_extra_semanal}"><span>${nombreUnidad(p)}</span></div></label></div>
         <div class="formu"><button type="button" class="boton suave" id="st-acabado">Se ha acabado</button><button class="boton">Guardar</button></div>
       </form>
-      ${p.en_cesta ? `<p style="color:var(--acento);font-weight:600">✓ Ya en la cesta</p>` : `<button class="boton suave" id="st-cesta">Añadir a la cesta</button>`}
+      ${p.se_acaba ? `<p>Se acaba ${esc(fechaViaje(p.se_acaba))}</p>` : ""}
     </div>
     <h3>Por 100 g</h3>${cuadros(p)}
     ${[p.azucares != null && `Azúcares ${d1(p.azucares)} g`, p.fibra != null && `Fibra ${d1(p.fibra)} g`, p.sal != null && `Sal ${d1(p.sal)} g`]
@@ -851,14 +826,7 @@ function hojaProducto(p) {
     guardarStock(q !== "" && +q !== p.existencias ? +q : null, { consumo_extra_semanal: +$("st-extra").value || 0 });
   };
   $("st-acabado").onclick = () => guardarStock(0);
-  // Acopio: por defecto se compra hasta el viaje siguiente; solo lo marcado, para más (la despensa no es ilimitada)
-  $("st-acopio").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && +b.dataset.k !== p.acopio_ciclos) guardarStock(null, { acopio_ciclos: +b.dataset.k }); };
   if ($("st-unidad")) $("st-unidad").onclick = (e) => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u !== p.unidad) guardarStock(null, { unidad: b.dataset.u }); };
-  if ($("st-cesta")) $("st-cesta").onclick = async () => {
-    if (!await aLaCesta(p.id)) return;
-    p.en_cesta = true; hojaProducto(p);
-    if (!$("p-cocina").hidden) pintarCocina();
-  };
   $("mas-prod").onclick = () => { $("acciones-prod").hidden = !$("acciones-prod").hidden; };
   $("super-prod").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -1005,64 +973,79 @@ async function pintarSuplementos() {
 
 // --- compra ----------------------------------------------------------------------------------------------------
 const SUPERMERCADOS = [["Dia", "Dia"], ["Mercadona", "Mercadona"], ["Mas", "Mas"], ["HSN", "HSN (online)"], [null, "Donde sea"]];
-// Una línea por súper: cuándo toca (GET /api/compra/plan), por qué y qué llevar
-function pintarViajes(viajes) {
-  const linea = (v) => {
-    const cosas = [...v.llevar.map((x) => x.nombre), ...v.apuntados.map((x) => x.articulo)];
-    const cuando = !v.fecha ? "sin prisa" : (v.online ? "pedir " : "") + v.cuando;
-    return `<li class="${v.fecha ? "" : "calma"}"><div class="cab"><span class="super">${esc(v.supermercado)}</span>
-      <span class="cuando ${v.fecha && v.dias <= 1 ? "pronto" : ""}">${esc(cuando)}</span></div>
-      ${v.fecha ? `<div class="por">${esc(v.motivo)}${v.nota ? ` · ${esc(v.nota)}` : ""}</div>` : ""}
-      ${cosas.length ? `<div class="lleva">${esc(cosas.join(", "))}</div>` : ""}
-      ${v.revisar.length ? `<div class="por">Revisa si queda: ${esc(v.revisar.map((x) => x.nombre).join(", "))}</div>` : ""}</li>`; };
-  $("viajes").innerHTML = viajes.map(linea).join("");
-  $("viajes-tarjeta").hidden = !viajes.length;
-}
+const DIAS_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const fechaViaje = (iso) => { const d = new Date(iso + "T12:00:00"), h = new Date(hoyISO() + "T12:00:00"), k = Math.round((d - h) / 864e5);
+  return k === 0 ? "hoy" : k === 1 ? "mañana" : `${DIAS_CORTOS[d.getDay()]} ${d.getDate()}`; };
+// La lista por viaje (GET /api/compra/viajes): lo calculado del menú, lo apuntado a mano y lo comprado
 async function pintarCompra() {
-  const lista = window._compra = await api("/api/compra");
-  const viajes = await api("/api/compra/plan").catch(() => []);
-  pintarViajes(viajes);
-  const fechaDe = Object.fromEntries(viajes.filter((v) => v.fecha).map((v) => [v.supermercado, v.cuando]));
-  const porComprar = (a) => !a.hecho && a.hace_falta;   // lo que ya hay de sobra se queda, atenuado, pero no cuenta
-  const quedan = lista.filter(porComprar).length;
-  $("subtitulo").textContent = lista.length ? (quedan ? `${quedan} por comprar` : lista.some((a) => !a.hecho) ? "Nada que comprar" : "Todo comprado") : "";
-  // «4 × brick de 1 l · necesitas ~3,1 l»: lo que se coge del súper a la derecha; lo que hace falta, debajo. Con
-  // producto y existencias, la app lo rehace cada vez (hasta el viaje siguiente − lo que hay); si ya hay, «ya no hace falta»
-  const fila = (a) => {
-    const [coger, necesitas] = (a.cantidad || "").split(" · necesitas ");
-    return `<li class="${a.hecho ? "hecho" : a.hace_falta ? "" : "sobra"}"><button class="check"
-      data-compra="${a.id}" data-hecho="${a.hecho ? 1 : ""}" aria-label="${esc(a.articulo)}">${marca}</button>
-    <span class="tit">${esc(a.articulo)}${necesitas ? `<span class="sub">necesitas ${esc(necesitas)}</span>` : ""}${a.hecho && a.unidad
-      ? `<button class="sumado ${a.sumado ? "si" : ""}" data-sumado="${a.id}">${a.sumado != null ? `+${conUnidad(a.sumado, a)} en la despensa` : "Indicar cantidad comprada"}</button>` : ""}</span>
-    <span class="der coger">${esc(coger || "")}</span></li>`; };
-  // Arriba lo que falta, por supermercado; lo comprado, todo junto al final
-  const pendientes = SUPERMERCADOS.map(([s, titulo]) => {
-    const faltan = lista.filter((a) => a.supermercado === s && !a.hecho);
-    return faltan.length ? `<h3><span>${titulo}${fechaDe[s] ? `<span class="cuando">${esc(fechaDe[s])}</span>` : ""}</span><small>${faltan.filter(porComprar).length} por comprar</small></h3><ul class="lista">${faltan.map(fila).join("")}</ul>` : ""; }).join("");
-  const comprado = lista.filter((a) => a.hecho);
-  $("compra").innerHTML = (lista.length ? (pendientes || `<p class="vacio">✅ Todo comprado</p>`) + (comprado.length
-    ? `<details class="comprado"><summary>Ya comprado <small>${comprado.length}</small></summary><ul class="lista">${comprado.map(fila).join("")}</ul></details>` : "") : "")
-    || `<p class="vacio">La lista está vacía. Pídele a Jarvis la del menú o añade cosas aquí.</p>`;
+  const l = window._lista = await api("/api/compra/viajes");
+  $("subtitulo").textContent = l.por_comprar ? `${l.por_comprar} por comprar` : "Nada que comprar";
+  const linea = (x, v) => `<li><button class="check" data-linea="${x.producto_id}" data-super="${esc(v.supermercado)}" aria-label="${esc(x.nombre)}">${marca}</button>
+    <span class="tit">${esc(x.nombre)}${x.estimado ? `<span class="etq-est" title="Días sin menú: con la plantilla">estimado</span>` : ""}<span class="sub">${
+      x.sin_recuento ? `necesitas ${esc(x.necesita)} · sin recuento` : `necesitas ${esc(x.necesita)}${x.tiene ? `, tienes ${esc(x.tiene)}` : ""}`}${
+      x.a_mano ? ` · apuntado: ${esc(x.a_mano.cantidad || "sí")}` : ""}</span></span>
+    <span class="der coger">${esc(x.cantidad)}</span></li>`;
+  const aMano = (a) => `<li><button class="check" data-compra="${a.id}" aria-label="${esc(a.articulo)}">${marca}</button>
+    <span class="tit">${esc(a.articulo)}<span class="sub">apuntado a mano</span></span><span class="der coger">${esc(a.cantidad || "")}</span></li>`;
+  const comprado = (c) => `<li class="hecho"><button class="check" disabled aria-label="${esc(c.nombre)}">${marca}</button>
+    <span class="tit">${esc(c.nombre)}<span class="sub">+${conUnidad(c.sumado, c)} en la despensa<button class="deshacer" data-corregir="${c.movimiento_id}">corregir</button><button
+      class="deshacer" data-deshacer="${c.movimiento_id}">deshacer</button></span></span></li>`;
+  const viaje = (v) => {
+    const cosas = [...v.lineas.map((x) => linea(x, v)), ...v.a_mano.map(aMano)];
+    const cuando = v.hecho ? "hoy, hecho" : (v.online ? "pedir antes de " : "") + v.cuando;
+    const info = [v.atrasado ? "⚠️ se pasó la fecha" : "", v.nota || "", v.estimado.length && cosas.length ? `${v.estimado.length} días sin menú: cuenta con la plantilla` : ""].filter(Boolean);
+    return `<div class="tarjeta viaje ${cosas.length || v.comprado.length ? "" : "calma"}"><h2><span>${esc(v.supermercado)}</span><span class="cuando ${!v.hecho && v.dias <= 1 ? "pronto" : ""}">${esc(cuando)}</span></h2>
+      <div class="info">${info.map(esc).join(" · ")}${!v.hecho && v.id ? `<button class="enlace" data-mover="${esc(v.supermercado)}" data-fecha="${v.fecha}">Cambiar día</button>` : ""}</div>
+      ${cosas.length ? `<ul class="lista">${cosas.join("")}</ul>` : `<p class="vacio" style="margin:6px 0">${v.hecho ? "Nada más que comprar" : "Nada que comprar por ahora"}</p>`}
+      ${v.recuento.length ? `<p class="aviso">Antes de ir, cuenta: ${v.recuento.map((r) => esc(r.nombre)).join(", ")} (Jarvis te lo pregunta la víspera)</p>` : ""}
+      ${v.comprado.length ? `<details class="comprado"><summary>Comprado <small>${v.comprado.length}</small></summary><ul class="lista">${v.comprado.map(comprado).join("")}</ul></details>` : ""}</div>`; };
+  const roturas = l.roturas.length ? `<div class="tarjeta roturas"><h2>⚠️ Se acaba antes del viaje</h2>${l.roturas.map((r) => `<p>${esc(r.texto)}</p>`).join("")}</div>` : "";
+  const sueltos = l.sin_viaje.length ? `<div class="tarjeta viaje"><h2><span>Sin viaje</span></h2><ul class="lista">${l.sin_viaje.map(aMano).join("")}</ul></div>` : "";
+  $("compra").innerHTML = roturas + l.viajes.map(viaje).join("") + sueltos;
 }
 $("compra").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-compra]"); if (!b) return;
-  const a = await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: !b.dataset.hecho });
-  if (a.despensa === "sin_cantidad") avisar("Comprado. Falta indicar la cantidad para sumarla a la despensa");
-  else if (a.sumado) avisar(`Despensa: +${conUnidad(a.sumado, a)}`);
+  const li = e.target.closest("[data-linea]"), b = e.target.closest("[data-compra]"), m = e.target.closest("[data-mover]");
+  const d = e.target.closest("[data-deshacer]"), c = e.target.closest("[data-corregir]");
+  if (li) {
+    li.disabled = true;
+    const r = await enviar("/api/compra/comprado", "POST", { producto_id: +li.dataset.linea, supermercado: li.dataset.super }).catch(() => null);
+    avisar(r ? `Despensa: +${conUnidad(r.sumado, r)}` : "No se ha podido marcar");
+  } else if (b) {
+    const r = await enviar(`/api/compra/${b.dataset.compra}`, "PATCH", { hecho: true }).catch(() => null);
+    if (r && r.despensa === "sin_cantidad") return hojaCantidad(r);
+    avisar(!r ? "No se ha podido marcar" : r.sumado ? `Despensa: +${conUnidad(r.sumado, r)}` : "Comprado");
+  } else if (d) {
+    await enviar(`/api/compra/comprado/${d.dataset.deshacer}`, "DELETE").catch(() => null); avisar("Compra deshecha");
+  } else if (c) {
+    const x = window._lista.viajes.flatMap((v) => v.comprado).find((x) => x.movimiento_id == c.dataset.corregir);
+    return hojaCantidad({ articulo: x.nombre, unidad: x.unidad, envase_palabra: x.envase_palabra, sumado: x.sumado, movimiento: x.movimiento_id });
+  } else if (m) {
+    abrirHoja(`<h2>Viaje a ${esc(m.dataset.mover)}</h2><form id="form-viaje"><h3 style="margin-top:14px">¿Qué día vas?</h3>
+      <div class="campo"><input id="dia-viaje" type="date" required min="${hoyISO()}" value="${m.dataset.fecha}"></div>
+      <button class="boton grande" style="margin-top:14px">Guardar</button></form>`);
+    $("form-viaje").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try { await enviar(`/api/compra/viajes/${m.dataset.mover}`, "PATCH", { fecha: $("dia-viaje").value }); } catch { return avisar("Ese día cierra o ya ha pasado"); }
+      cerrarHoja(); avisar("Viaje cambiado"); pintarCompra();
+    };
+    return;
+  } else return;
   pintarCompra();
 });
-$("compra").addEventListener("click", (e) => {   // corregir lo que ha sumado a la despensa
-  const b = e.target.closest("[data-sumado]"); if (!b) return;
-  const a = window._compra.find((x) => x.id == b.dataset.sumado);
+// Lo que se ha comprado sin saber cuánto (a mano) o para corregir lo sumado
+function hojaCantidad(a) {
   abrirHoja(`<h2>${esc(a.articulo)}</h2><form id="form-sumado"><h3 style="margin-top:14px">Cantidad comprada</h3>
-    <div class="campo"><input id="sumado" type="number" inputmode="decimal" min="0" step="any" required value="${a.sumado ?? ""}"><span>${nombreUnidad(a)}</span></div>
+    <div class="campo"><input id="sumado" type="number" inputmode="decimal" min="0" step="any" required value="${a.sumado ?? ""}"><span>${a.unidad ? nombreUnidad(a) : ""}</span></div>
     <button class="boton grande" style="margin-top:14px">Guardar</button></form>`);
   $("form-sumado").onsubmit = async (ev) => {
     ev.preventDefault();
-    try { await enviar(`/api/compra/${a.id}`, "PATCH", { cantidad_comprada: +$("sumado").value }); } catch { return avisar("No se ha podido guardar"); }
+    try {
+      if (a.movimiento) await enviar(`/api/compra/comprado/${a.movimiento}`, "PATCH", { cantidad: +$("sumado").value });
+      else await enviar(`/api/compra/${a.id}`, "PATCH", { hecho: true, cantidad_comprada: +$("sumado").value });
+    } catch { return avisar("No se ha podido guardar"); }
     cerrarHoja(); avisar("Existencias actualizadas"); pintarCompra();
   };
-});
+}
 $("anadir").addEventListener("submit", async (e) => {
   e.preventDefault();
   const texto = $("articulo").value.trim(); if (!texto) return;
@@ -1070,7 +1053,6 @@ $("anadir").addEventListener("submit", async (e) => {
   await enviar("/api/compra", "POST", { articulo: articulo.trim(), cantidad: resto.join(",").trim() || null });
   $("articulo").value = ""; pintarCompra();
 });
-$("limpiar").onclick = async () => { await enviar("/api/compra/limpiar", "POST"); pintarCompra(); };
 
 // --- tema ------------------------------------------------------------------------------------------------------
 function marcarTema() {

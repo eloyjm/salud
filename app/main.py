@@ -18,7 +18,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina, entrenos, existencias, suplementos
+from . import calculos, cocina, compra, entrenos, existencias, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -48,17 +48,18 @@ def _bd() -> sqlite3.Connection:
     c = sqlite3.connect(DATOS / "salud.db")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
-    c.executescript(ESQUEMA + cocina.ESQUEMA + suplementos.ESQUEMA)
+    c.executescript(ESQUEMA + cocina.ESQUEMA + compra.ESQUEMA + suplementos.ESQUEMA)
     return c
-
-
-with closing(_bd()) as _c:
-    existencias.migrar(_c)
 
 
 def _ahora() -> datetime:
     """La hora de Madrid, sin zona (para las existencias)."""
     return datetime.now(ZONA).replace(tzinfo=None, microsecond=0)
+
+
+with closing(_bd()) as _c:
+    for _aviso in compra.migrar(_c, _ahora()):   # encargo 52: se borra en el siguiente cambio
+        print("migración de la compra:", _aviso, flush=True)
 
 
 def _hoy() -> date:
@@ -227,9 +228,9 @@ def cambiar_perfil(cambios: dict):
             raise HTTPException(400, f"{campo}: kcal activas de una sesión, de 0 a 2000")
     for campo, maximo in (("cadencia_compra", 60), ("envio_dias", 30)):   # {súper: días}; null, el de siempre
         if campo in cambios and not (isinstance(cambios[campo], dict) and all(
-                s in existencias.CADENCIA and (d is None or isinstance(d, int) and 1 <= d <= maximo)
+                s in compra.CADENCIA and (d is None or isinstance(d, int) and 1 <= d <= maximo)
                 for s, d in cambios[campo].items())):
-            raise HTTPException(400, f"{campo}: {{súper: días de 1 a {maximo}}}, súper de {', '.join(existencias.CADENCIA)}")
+            raise HTTPException(400, f"{campo}: {{súper: días de 1 a {maximo}}}, súper de {', '.join(compra.CADENCIA)}")
     if cambios.get("actividad") and cambios["actividad"] not in calculos.FACTORES:
         raise HTTPException(400, f"actividad: {', '.join(calculos.FACTORES)}")
     if cambios.get("objetivo") and cambios["objetivo"] not in calculos.RITMOS:
