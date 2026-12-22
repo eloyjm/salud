@@ -431,3 +431,84 @@ def test_migracion_sin_perder_existencias(tmp_path, monkeypatch):
     assert [(b["supermercado"], b["fecha"], b["hecho"]) for b in l["viajes"] if not b["online"]] == [
         ("Dia", "2026-12-22", True), ("Mercadona", "2026-12-22", True), ("Mas", "2026-12-22", True),
         ("Dia", "2026-12-29", False), ("Mercadona", "2026-12-29", False), ("Mas", "2027-01-05", False)]
+
+
+class _CortaEn:
+    """Una conexión que falla al llegar a una sentencia, como si se cortase el arranque a medias."""
+    def __init__(self, c, corte):
+        self.c, self.corte = c, corte
+
+    def execute(self, sql, *args):
+        if sql.startswith(self.corte):
+            raise sqlite3.OperationalError("corte simulado")
+        return self.c.execute(sql, *args)
+
+    def commit(self):
+        self.c.commit()
+
+    def rollback(self):
+        self.c.rollback()
+
+
+def volcado(ruta):
+    c = sqlite3.connect(ruta)
+    try:
+        return list(c.iterdump())
+    finally:
+        c.close()
+
+
+def test_migracion_cortada_a_medias_no_deja_nada_y_se_repite(tmp_path):
+    """Si falla a medias (tras borrar columnas y antes del final) la BD queda como estaba y el siguiente arranque la
+    hace entera, igual que si no se hubiese cortado (encargo 54)."""
+    ruta = tmp_path / "salud.db"
+    bd_del_22(ruta)
+    from app import compra
+    c = sqlite3.connect(ruta)
+    c.row_factory = sqlite3.Row
+    c.executescript(compra.ESQUEMA)
+    antes = volcado(ruta)
+    try:
+        compra.migrar(_CortaEn(c, "DROP TABLE IF EXISTS ultimas_compras"), CUANDO)
+        raise AssertionError("tenía que fallar")
+    except sqlite3.OperationalError:
+        pass
+    assert volcado(ruta) == antes                                      # ni columnas borradas ni movimientos
+    assert compra.migrar(c, CUANDO) == ["Mandarinas: ajuste ×2 pasa al consumo extra (140 g/semana)"]
+    assert c.execute("SELECT count(*) FROM movimientos WHERE tipo = 'recuento'").fetchone()[0] == sum(
+        1 for f in c.execute("SELECT existencias_g FROM productos") if f[0] is not None)
+    assert compra.migrar(c, CUANDO) == []
+    c.close()
+
+
+def test_migracion_sin_ultimas_compras_ni_fecha(tmp_path):
+    """Una BD vieja sin `ultimas_compras` o con existencias sin fecha también migra (nada se da por hecho)."""
+    ruta = tmp_path / "salud.db"
+    bd_del_22(ruta)
+    c = sqlite3.connect(ruta)
+    c.execute("DROP TABLE ultimas_compras")
+    c.execute("UPDATE productos SET ultima_actualizacion = NULL WHERE id = 1")
+    c.commit()
+    from app import compra
+    c.row_factory = sqlite3.Row
+    c.executescript(compra.ESQUEMA)
+    compra.migrar(c, CUANDO)
+    assert {(f["supermercado"], f["hecho_en"]) for f in c.execute("SELECT * FROM viajes")} == {
+        ("Dia", None), ("Mercadona", None), ("Mas", None)}
+    assert c.execute("SELECT existencias_g FROM productos WHERE id = 1").fetchone()[0] is not None
+    c.close()
+
+
+def test_nada_de_tests_queda_fuera_de_git():
+    """El despliegue del encargo 52 falló porque `datos/` del .gitignore dejó fuera tests/datos: los tests pasaban
+    aquí y en el servidor no estaba el fichero. Nada de tests/ puede estar ignorado."""
+    import shutil
+    import subprocess
+    import pytest
+    raiz = Path(__file__).parent.parent
+    if not shutil.which("git") or not (raiz / ".git").exists():
+        pytest.skip("sin git")
+    r = subprocess.run(["git", "-C", str(raiz), "ls-files", "--others", "--ignored", "--exclude-standard", "tests"],
+                       capture_output=True, text=True, check=True)
+    ignorados = [f for f in r.stdout.split() if "__pycache__" not in f]
+    assert ignorados == []
