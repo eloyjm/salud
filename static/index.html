@@ -230,8 +230,7 @@
   .toma { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--linea); }
   .toma:first-of-type { border-top: 0; }
   .toma .tit { flex: 1; }
-  .mas-toma { width: 34px; height: 34px; border-radius: 50%; background: var(--acento-suave); color: var(--acento); display: grid;
-              place-items: center; font-size: 20px; font-weight: 700; flex: none; } .toma small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  .toma small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em;
                text-transform: uppercase; color: var(--tenue); }
 
   /* hoja inferior */
@@ -523,9 +522,9 @@ async function pintarHoy() {
   $("comidas").innerHTML = grupos.length ? grupos.map(({ m, cs }) => `<div class="tarjeta comida-plan"><h3>${m}<span>${
       n(cs.reduce((t, c) => t + c.kcal, 0))} kcal</span></h3><ul class="lista">${cs.map((c) => `<li data-comida="${c.id}" style="cursor:pointer"><span
       class="icono">${emojiPlato(c.descripcion)}</span><span class="tit">${esc(c.descripcion)}${
-      c.cantidad ? `<span class="porcion">${esc(c.cantidad)}</span>` : ""}<span class="sub">${c.cuando.slice(11, 16)} · P ${
+      c.cantidad ? `<span class="porcion">${esc(c.cantidad)}</span>` : ""}<span class="sub">${c.origen === "menu" ? "Del menú" : c.cuando.slice(11, 16)} · P ${
       n(c.proteina)} · H ${n(c.hidratos)} · G ${n(c.grasa)}</span></span><span class="der"><b class="num">${n(c.kcal)}</b> kcal</span></li>`).join("")}</ul></div>`).join("")
-    : `<div class="tarjeta"><p class="vacio">Nada apuntado. Cuéntaselo a Jarvis (o mándale una foto del plato) o pulsa <b>+</b> para apuntarlo aquí.</p></div>`;
+    : `<div class="tarjeta"><p class="vacio">Nada apuntado todavía. Lo del menú se apunta solo a su hora; si comes otra cosa o te saltas una comida, díselo a Jarvis.</p></div>`;
 }
 // Tocar una comida: ver sus macros y borrarla (si se apuntó sin querer)
 $("comidas").addEventListener("click", (e) => {
@@ -713,7 +712,7 @@ async function pintarMenu(el) {
         macro("Grasa", tot.grasa || 0, o.grasa, "var(--grasa)")}</div></div>
       <div class="pildoras"><span class="pildora">Planeado</span><span class="pildora">${esc(m.nombre)}</span><span class="pildora">${m.autor === "jarvis" ? "De Jarvis" : "Tuyo"}</span>${
         r ? `<span class="pildora ${r.entreno ? "verde" : ""}">${r.entreno ? "Día de entreno" : "Descanso"}</span>${pildoraGasto(r.gasto)}` : ""}</div></div>
-    <h2 class="titulo-plan">Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>¿Lo has comido? Toca +</small></h2>
+    <h2 class="titulo-plan">Plan del ${["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][diaMenu]} <small>Se apunta solo a su hora</small></h2>
     ${tomas.length ? Object.keys(MOMENTO).filter((mo) => tomas.some((t) => t.momento === mo)).map((mo) => {
       // Una tarjeta por comida del día, con lo que suma
       const suyas = tomas.filter((t) => t.momento === mo);
@@ -723,7 +722,7 @@ async function pintarMenu(el) {
         emojiPlato(t.plato || t.descripcion || "")}</span><span class="tit">${esc(t.plato || t.descripcion)}${
         p && textoPorcion(p, t.raciones) ? `<span class="porcion">${esc(textoPorcion(p, t.raciones))}</span>` : t.raciones !== 1 ? ` ×${d1(t.raciones)}` : ""}</span><span class="der" style="font-size:13px;color:var(--suave);text-align:right">${
         p ? `<b class="num" style="color:var(--texto)">${n(p.kcal * t.raciones)}</b> kcal<br>${n(p.proteina * t.raciones)} g P` : ""}</span>${
-        p ? `<span class="mas-toma" aria-label="Apuntar como comido">+</span>` : ""}</div>`; }).join("")}</div>`; }).join("")
+        ""}</div>`; }).join("")}</div>`; }).join("")
       : `<div class="tarjeta"><p class="vacio">Nada planeado este día.</p></div>`}`;
 }
 

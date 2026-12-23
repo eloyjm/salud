@@ -827,6 +827,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
         iPhone. Va por momentos (desayuno, comida…): cada plato del plan con su cantidad, kcal y proteína, y comida_id si
         se apuntó ese plato en ese momento (para poder quitarlo); en «otras», lo apuntado en ese momento que no es del
         plan (lo que comió en su lugar, p. ej. lo que Jarvis apunta de una foto), y en «comido», lo que suma todo."""
+        from . import menu_comido   # aquí: menu_comido importa cocina
         try:
             dia = date.fromisoformat(fecha) if fecha else ahora().date()
         except ValueError:
@@ -837,6 +838,7 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                 "SELECT id, descripcion, cantidad, kcal, proteina, momento, plato_id FROM comidas "
                 "WHERE cuando >= ? AND cuando < ? ORDER BY cuando", (dia.isoformat(), (dia + timedelta(days=1)).isoformat()))]
             platos, productos = platos_y_productos(c)
+            excepciones = dict(c.execute("SELECT momento, tipo FROM menu_excepciones WHERE fecha = ?", (dia.isoformat(),)))
         comidas = []
         for momento in MOMENTOS:
             libres = [x for x in apuntadas if x["momento"] == momento]
@@ -857,7 +859,9 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
                       "proteina": round(x["proteina"])} for x in libres]
             if suyas or otras:
                 comido = [x for x in apuntadas if x["momento"] == momento]
-                comidas.append({"momento": momento, "kcal": sum(x["kcal"] or 0 for x in suyas),
+                # (23/12/2026) lo del menú se apunta solo a su hora (menu_comido); `excepcion`: «cambiada» o «saltada»
+                comidas.append({"momento": momento, "a_las": menu_comido.HORA_MOMENTO[momento].strftime("%H:%M"),
+                                "excepcion": excepciones.get(momento), "kcal": sum(x["kcal"] or 0 for x in suyas),
                                 "comido": round(sum(x["kcal"] for x in comido)), "platos": suyas, "otras": otras})
         return {"fecha": dia.isoformat(), "menu": m["nombre"] if m else None, "comidas": comidas,
                 "kcal": sum(x["kcal"] for x in comidas),
