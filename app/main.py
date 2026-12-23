@@ -18,7 +18,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina, compra, entrenos, existencias, suplementos
+from . import calculos, cocina, compra, entrenos, existencias, menu_comido, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS perfil (id INTEGER PRIMARY KEY CHECK (id = 1), datos 
 CREATE TABLE IF NOT EXISTS comidas (
     id INTEGER PRIMARY KEY, cuando TEXT NOT NULL, descripcion TEXT NOT NULL,
     kcal REAL NOT NULL, proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, nota TEXT,
-    cantidad TEXT, momento TEXT, plato_id INTEGER);
+    cantidad TEXT, momento TEXT, plato_id INTEGER, origen TEXT);   -- origen: 'menu' si se apuntó solo (menu_comido)
 CREATE INDEX IF NOT EXISTS comidas_cuando ON comidas (cuando);
 CREATE TABLE IF NOT EXISTS pesos (fecha TEXT PRIMARY KEY, kg REAL NOT NULL, grasa_pct REAL);
 CREATE TABLE IF NOT EXISTS dias (fecha TEXT PRIMARY KEY, entreno INTEGER, pasos INTEGER, kcal_ejercicio REAL,
@@ -48,7 +48,8 @@ def _bd() -> sqlite3.Connection:
     c = sqlite3.connect(DATOS / "salud.db")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
-    c.executescript(ESQUEMA + cocina.ESQUEMA + compra.ESQUEMA + suplementos.ESQUEMA)
+    c.executescript(ESQUEMA + cocina.ESQUEMA + compra.ESQUEMA + suplementos.ESQUEMA + menu_comido.ESQUEMA)
+    menu_comido.dar_por_comido(c, _ahora())   # lo del menú cuya hora ha pasado, apuntado solo
     return c
 
 
@@ -57,6 +58,17 @@ def _ahora() -> datetime:
     return datetime.now(ZONA).replace(tzinfo=None, microsecond=0)
 
 
+def _migrar_origen() -> None:
+    """(23/12/2026) `comidas.origen` en la BD que ya existía. Se borra en el siguiente cambio."""
+    DATOS.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DATOS / "salud.db")) as c:
+        columnas = {f[1] for f in c.execute("PRAGMA table_info(comidas)")}
+        if columnas and "origen" not in columnas:
+            c.execute("ALTER TABLE comidas ADD COLUMN origen TEXT")
+            c.commit()
+
+
+_migrar_origen()
 with closing(_bd()) as _c:
     for _aviso in compra.migrar(_c, _ahora()):   # encargo 52: se borra en el siguiente cambio
         print("migración de la compra:", _aviso, flush=True)
@@ -93,6 +105,14 @@ class Comida(BaseModel):
     cuando: datetime | None = None      # por defecto, ahora (hora de Madrid)
     momento: Momento | None = None      # sin él, por la hora y el menú del día (cocina.momento_de)
     nota: str | None = Field(None, max_length=500)
+    en_lugar_del_menu: bool = False     # comió esto EN VEZ de lo del menú de ese momento (menu_comido)
+
+
+class Excepcion(BaseModel):
+    """Una comida del menú que no se da por comida: la cambió por otra cosa o se la saltó."""
+    fecha: date | None = None           # por defecto, hoy
+    momento: Momento
+    tipo: Literal[menu_comido.TIPOS] = "saltada"
 
 
 class CambioComida(BaseModel):
@@ -257,12 +277,37 @@ def apuntar_comida(comida: Comida):
             raise HTTPException(400, "Hace falta descripción y macros, o un producto_id o plato_id")
         cuando = _local(comida.cuando)
         momento = comida.momento or cocina.momento_de(c, cuando, comida.plato_id)
+        if comida.en_lugar_del_menu:
+            menu_comido.anotar_excepcion(c, date.fromisoformat(cuando[:10]), momento, "cambiada")
         cur = c.execute("INSERT INTO comidas (cuando, descripcion, kcal, proteina, hidratos, grasa, nota, cantidad, "
                         "momento, plato_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (cuando, descripcion.strip(), macros["kcal"], macros["proteina"], macros["hidratos"],
                          macros["grasa"], comida.nota, comida.cantidad or cantidad, momento, comida.plato_id))
         c.commit()
         return dict(c.execute("SELECT * FROM comidas WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+@app.post("/api/menu/excepciones", status_code=201)
+def anotar_excepcion(e: Excepcion):
+    """Esa comida del menú no cuenta (se la saltó, o la cambió y lo que comió se apunta aparte): quita lo apuntado
+    solo y que no se apunte después."""
+    dia = e.fecha or _hoy()
+    with closing(_bd()) as c:
+        quitadas = menu_comido.anotar_excepcion(c, dia, e.momento, e.tipo)
+        c.commit()
+    return {"fecha": dia.isoformat(), "momento": e.momento, "tipo": e.tipo, "quitadas": quitadas}
+
+
+@app.delete("/api/menu/excepciones/{fecha}/{momento}")
+def quitar_excepcion(fecha: str, momento: Momento):
+    """Deshace la excepción: vuelve a contar lo del menú (si su hora ya pasó, se apunta ahora)."""
+    dia = _fecha(fecha)
+    with closing(_bd()) as c:
+        apuntadas = menu_comido.quitar_excepcion(c, dia, momento, _ahora())
+        if apuntadas < 0:
+            raise HTTPException(404, "Esa comida no tenía excepción")
+        c.commit()
+    return {"fecha": dia.isoformat(), "momento": momento, "apuntadas": apuntadas}
 
 
 @app.get("/api/comidas")

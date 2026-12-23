@@ -43,6 +43,13 @@ plato guardado, su `plato_id`. Quien apunta puede decir el momento; si no, la ap
 se apuntó ese plato en ese momento, y lo demás que se apuntó en ese momento sale en `otras` (lo que se comió en su
 lugar, como lo que Jarvis apunta de una foto). Nunca se empareja por el nombre.
 
+**El menú se da por comido** (`app/menu_comido.py`, desde el 23/12/2026): a su hora (desayuno 10:00, media mañana 12:30,
+comida 16:00, merienda 19:00, cena y picoteo 22:00) los platos del menú de ese momento se apuntan solos, con
+`origen = 'menu'`. Eloy solo cuenta las excepciones: otra cosa en su lugar (`POST /api/comidas` con
+`en_lugar_del_menu`), saltada (`POST /api/menu/excepciones`) o algo además (`POST /api/comidas` normal). Lo ya
+apuntado con el mismo plato no se repite; las tomas sin plato guardado no se apuntan (no tienen macros). Se hace al abrir
+la BD y solo hacia delante desde `menu_dado.hasta`: lo que se borra después de su hora no vuelve.
+
 ## Las existencias (`app/existencias.py`)
 
 Se descuentan solas con el menú de la semana (o la plantilla más reciente si esa semana no tiene), cada toma a su hora, más
@@ -110,6 +117,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - `GET|PATCH /api/perfil` (nacimiento, sexo, altura_cm, actividad, objetivo, ritmo_kg_semana, dias_entreno 0=lunes,
   proteina_g_kg, grasa_g_kg, notas, cadencia_compra y envio_dias: {súper: días})
 - `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>` (`cantidad` aparte: «2 huevos», «175 g de pasta»; con `plato_id` o `producto_id`, si no se da, la porción del plato o los gramos)
+- `POST /api/menu/excepciones` {`fecha`?, `momento`, `tipo`: `saltada` | `cambiada`}: esa comida del menú no cuenta (quita lo apuntado solo y no se apunta después); `DELETE /api/menu/excepciones/<fecha>/<momento>` la vuelve a contar. `GET /api/menu/hoy` dice por momento `a_las` y `excepcion`
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
 - Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
   `PUT|DELETE /api/productos/<id>`, `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el
