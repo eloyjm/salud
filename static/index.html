@@ -291,7 +291,7 @@
   nav.abajo a.activa { color: var(--acento); }
 .titulo-plan { font-size: 16px; color: var(--suave); margin: 24px 4px 12px; display: flex; justify-content: space-between; align-items: baseline; }
 .titulo-plan small { font-size: 12px; font-weight: 400; }
-.comida-plan h3 { margin: 0 0 4px; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--acento); display: flex; justify-content: space-between; }
+.comida-plan h3 { margin: 0 0 4px; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); display: flex; justify-content: space-between; }
 .comida-plan h3 span { color: var(--suave); letter-spacing: 0; text-transform: none; font-weight: 500; }
 .comida-plan .toma:last-child { border-bottom: 0; }
 .tres-puntos { position: absolute; top: 18px; right: 14px; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--linea);
@@ -308,7 +308,7 @@
 .rejilla-fotos img { width: 100%; aspect-ratio: 1; object-fit: contain; }
 .rejilla-fotos span { font-size: 12px; color: #555; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
 .rejilla-fotos .cargando { opacity: .4; }
-.toma .porcion, #comidas .porcion { display: block; font-size: 14px; font-weight: 600; color: var(--acento); margin-top: 4px; }
+.toma .porcion, #comidas .porcion { display: block; font-size: 14px; font-weight: 600; color: var(--texto); margin-top: 4px; }
 #compra .viaje h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 16px; color: var(--texto); margin: 0 0 4px; }
 #compra .viaje h2 .cuando { font-weight: 650; color: var(--acento); white-space: nowrap; font-size: 16px; }
 #compra .viaje h2 .cuando.pronto { color: var(--falta); }
@@ -339,6 +339,17 @@
   ul.supl-hoy li.hecho .tit { color: var(--tenue); }
   ul.supl-hoy li.hecho .check { background: var(--supl); border-color: var(--supl); }
   a.mas.todos { display: block; margin-top: 8px; color: var(--acento); font-weight: 600; font-size: 14px; text-decoration: none; }
+  /* despensa: la foto se vacía según lo que queda (gris lo gastado) y se llena al entrar */
+  .prod .img.nivel > img, .prod .img.nivel > .ph { filter: grayscale(1); opacity: .28; }
+  .prod .img .lleno { position: absolute; inset: 0; display: grid; place-items: center; background: inherit;
+                      clip-path: inset(calc(100% - var(--nivel)) 0 0 0); animation: llenar .8s cubic-bezier(.2,.7,.2,1) both; }
+  .prod .img .raya { position: absolute; left: 0; right: 0; bottom: var(--nivel); height: 2px; background: var(--nv, var(--tenue));
+                     animation: subir .8s cubic-bezier(.2,.7,.2,1) both; }
+  .prod .img.nv-agotado .raya { bottom: 0; height: 4px; }
+  .nv-ok { --nv: var(--acento); } .nv-poco { --nv: var(--hc); } .nv-agotado { --nv: var(--falta); }
+  @keyframes llenar { from { clip-path: inset(100% 0 0 0); } }
+  @keyframes subir { from { bottom: 0; } }
+  @media (prefers-reduced-motion: reduce) { .prod .img .lleno, .prod .img .raya { animation: none; } }
 </style>
 </head>
 <body>
@@ -634,8 +645,17 @@ const puntosStock = (p) => {
 const nombreUnidad = (o, x = 2) => o.unidad === "envase" ? `${o.envase_palabra}${Math.abs(x - 1) < 1e-9 ? "" : o.envase_palabra.endsWith("s") ? "" : "s"}` : o.unidad;
 const conUnidad = (x, o) => o.unidad === "envase" ? `${x.toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${nombreUnidad(o, x)}`
   : o.unidad !== "ud" && x >= 1000 ? `${(x / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} ${o.unidad === "g" ? "kg" : "l"}` : `${d1(x)} ${o.unidad}`;
-const fotoProd = (p, clase = "") => p.foto ? `<div class="img ${clase}"><img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="" loading="lazy"></div>`
-  : `<div class="img sin cat-${p.categoria || "otros"} ${clase}"><span class="ph">${CATS[p.categoria || "otros"][1]}</span></div>`;
+const fotoProd = (p, clase = "", nivel = null) => {
+  const dentro = p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="" loading="lazy">`
+    : `<span class="ph">${CATS[p.categoria || "otros"][1]}</span>`;
+  const sin = p.foto ? "" : `sin cat-${p.categoria || "otros"}`;
+  if (nivel == null) return `<div class="img ${sin} ${clase}">${dentro}</div>`;
+  return `<div class="img ${sin} ${clase} nivel nv-${p.estado}" style="--nivel:${nivel}%">${dentro}<div class="lleno">${dentro}</div><i class="raya"></i></div>`;
+};
+// Lo que queda, en % de una semana (la compra se hace a una semana vista); null si no se sabe
+const nivelProd = (p) => p.estado === "agotado" ? 0 : p.estado === "sin_datos" || p.dias_restantes == null ? null
+  : Math.round(Math.min(1, Math.max(.06, p.dias_restantes / 7)) * 100);
+const textoStock = (p) => `<div class="stock ${p.estado}"><b>${dura(p)}</b></div>`;
 
 async function pintarCocina() {
   const el = $("cocina");
@@ -689,10 +709,10 @@ function pintarRejilla() {
   $("rejilla").innerHTML = !ps.length ? `<div class="tarjeta"><p class="vacio">La despensa está vacía. Mándale a Jarvis una foto de la etiqueta o del
       código de barras de algo que comas a menudo: se guarda aquí con su foto y sus macros.</p></div>`
     : !vis.length ? `<p class="vacio">${filtro === "acaba" && !q ? "Ningún producto está a punto de acabarse." : "Nada con ese filtro."}</p>`
-    : `<div class="rejilla">${vis.map((p) => `<div class="prod" role="button" tabindex="0" data-prod="${p.id}">${fotoProd(p)}<div class="info">
+    : `<div class="rejilla">${vis.map((p) => `<div class="prod" role="button" tabindex="0" data-prod="${p.id}">${fotoProd(p, "", nivelProd(p))}<div class="info">
         <div class="nom">${esc(p.nombre)}</div><div class="mar">${esc(p.marca || CATS[p.categoria || "otros"][0])}</div>
         <div class="dat"><span><b class="num">${n(p.kcal)}</b> kcal</span>${protAlta(p) ? `<span class="etq">${n(p.proteina)} g prot</span>`
-          : `<span>${n(p.proteina)} g P</span>`}</div>${puntosStock(p)}</div></div>`).join("")}</div>`;
+          : `<span>${n(p.proteina)} g P</span>`}</div>${textoStock(p)}</div></div>`).join("")}</div>`;
 }
 $("cocina").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".prod")) e.target.click(); });
 $("cocina").addEventListener("click", (e) => {
