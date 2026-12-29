@@ -84,16 +84,75 @@ def test_gasto_base_es_bmr_por_la_vida_diaria():
     assert calculos.gasto_base({}, 80, date(2026, 12, 14)) is None
 
 
+GYM = {"2026-12-17": 343, "2026-12-18": 146, "2026-12-20": 340, "2026-12-22": 265, "2026-12-26": 340}
+HYROX = {"2026-12-14": 436, "2026-12-16": 490, "2026-12-23": 508, "2026-12-28": 525}
+
+
+def _medidas(gym, hyrox):
+    return sorted([(date.fromisoformat(f), "gym", k) for f, k in gym.items()] +
+                  [(date.fromisoformat(f), "hyrox", k) for f, k in hyrox.items()])
+
+
 def test_kcal_del_entreno_reloj_o_estimacion_por_tipo():
-    jueves, sabado, martes = date(2026, 12, 17), date(2026, 12, 19), date(2026, 12, 15)
-    assert calculos.kcal_entreno(ELOY, jueves, True, 343) == (343, "reloj")
-    assert calculos.kcal_entreno(ELOY, jueves, True, None) == (400, "gym")
-    assert calculos.kcal_entreno(ELOY, martes, False, None) == (0, None)
-    assert calculos.kcal_entreno(ELOY, martes, False, 300) == (300, "reloj")      # un partido en un día de descanso
-    hyrox = {**ELOY, "dias_hyrox": [5], "kcal_gym": 420}
-    assert calculos.kcal_entreno(hyrox, sabado, True, None) == (450, "hyrox")
-    assert calculos.kcal_entreno(hyrox, jueves, True, None) == (420, "gym")
-    assert calculos.entreno_medio(hyrox) == (4 * 420 + 450) / 7
+    por_sesion = {"gym": 322, "hyrox": 490}
+    assert calculos.kcal_entreno(True, 343, "hyrox", por_sesion) == (343, "reloj")
+    assert calculos.kcal_entreno(True, None, "gym", por_sesion) == (322, "gym")
+    assert calculos.kcal_entreno(True, None, "hyrox", por_sesion) == (490, "hyrox")
+    assert calculos.kcal_entreno(False, None, "gym", por_sesion) == (0, None)
+    assert calculos.kcal_entreno(False, 300, "gym", por_sesion) == (300, "reloj")   # un partido en un día de descanso
+    assert calculos.entreno_medio({**ELOY, "dias_hyrox": [5]}, por_sesion) == (4 * 322 + 490) / 7
+
+
+def test_tipo_de_sesion_por_opengym_y_si_no_por_el_perfil():
+    hoy, perfil = date(2026, 12, 29), {**ELOY, "dias_hyrox": [0, 1]}         # hoy es martes
+    tipo = lambda f, dias_gym: calculos.tipo_sesion(perfil, f, hoy, dias_gym)   # noqa: E731
+    assert tipo(date(2026, 12, 28), {"2026-12-28"}) == "gym"        # lunes, pero con sesión en openGym
+    assert tipo(date(2026, 12, 23), {"2026-12-28"}) == "hyrox"      # miércoles pasado, sin sesión
+    assert tipo(hoy, set()) == "hyrox" and tipo(hoy, {"2026-12-29"}) == "gym"
+    assert tipo(date(2026, 12, 30), set()) == "gym" and tipo(date(2027, 1, 4), set()) == "hyrox"   # futuros
+    assert tipo(date(2026, 12, 23), None) == "gym"                  # sin openGym, el perfil
+
+
+def test_kcal_por_sesion_media_de_las_ultimas_del_reloj():
+    hoy = date(2026, 12, 29)
+    r = calculos.kcal_por_sesion(ELOY, _medidas(GYM, HYROX), hoy)
+    assert (r["gym"], r["hyrox"]) == (322, 489.75)                  # sin la de 146, el reloj a medias
+    # gym y pádel el mismo día (543) tampoco es una sesión normal
+    assert calculos.kcal_por_sesion(ELOY, _medidas({**GYM, "2026-12-27": 543}, {}), hoy)["gym"] == 322
+    # solo las anteriores a la fecha; con menos de 3, la fija
+    assert calculos.kcal_por_sesion(ELOY, _medidas(GYM, HYROX), date(2026, 12, 18)) == {"gym": 320, "hyrox": 490}
+    # las 8 últimas
+    muchas = {f"2026-11-{d:02}": 300 if d <= 10 else 400 for d in range(1, 19)}
+    assert calculos.kcal_por_sesion(ELOY, _medidas(muchas, {}), hoy)["gym"] == 400
+    # lo fijado en el perfil manda
+    assert calculos.kcal_por_sesion({**ELOY, "kcal_gym": 420}, _medidas(GYM, HYROX), hoy) == {"gym": 420, "hyrox": 489.75}
+
+
+def test_estimacion_con_los_entrenos_reales_de_eloy(cliente, monkeypatch):
+    import app.main
+    from app import entrenos
+    monkeypatch.setattr(app.main, "_hoy", lambda: date(2026, 12, 29))
+    dias_gym = {*GYM, "2026-12-24", "2026-12-27"}
+    monkeypatch.setattr(entrenos, "dias_con_entreno", lambda: dias_gym)
+    cliente.patch("/api/perfil", json={**ELOY, "dias_hyrox": [0]})
+    cliente.put("/api/pesos/2026-12-17", json={"kg": 67.1})
+    for f, kcal in {**GYM, **HYROX}.items():
+        cliente.patch(f"/api/dias/{f}", json={"entreno": True, "kcal_ejercicio": kcal})
+    cliente.patch("/api/dias/2026-12-19", json={"entreno": False, "kcal_ejercicio": 480})   # partido: no es Hyrox
+
+    def detalle(f):
+        d = cliente.get(f"/api/resumen?fecha={f}").json()["gasto"]["detalle"]
+        return d["entreno"], d["entreno_fuente"]
+    assert detalle("2026-12-28") == (525, "reloj")                  # el reloj sigue mandando
+    assert detalle("2026-12-27") == (322, "gym")                    # con sesión en openGym y sin reloj
+    assert detalle("2026-12-31") == (322, "gym") and detalle("2027-01-04") == (490, "hyrox")
+    cliente.patch("/api/dias/2026-12-25", json={"entreno": True})   # entreno pasado sin sesión: Hyrox
+    assert detalle("2026-12-25") == (478, "hyrox")                  # media de 436, 490 y 508, las anteriores
+    semana = cliente.get("/api/menus/comparar?semana=2027-01-04").json()["dias"]
+    assert [(d["entreno_kcal"], d["entreno_fuente"]) for d in semana[:3]] == [(490, "hyrox"), (0, None), (322, "gym")]
+    # si openGym no responde, las fijas
+    monkeypatch.setattr(entrenos, "dias_con_entreno", lambda: None)
+    assert detalle("2026-12-31") == (320, "gym") and detalle("2027-01-04") == (490, "hyrox")
 
 
 def test_gasto_adaptativo_corrige_la_formula():
@@ -109,7 +168,7 @@ def test_gasto_adaptativo_corrige_la_formula():
 
 
 def test_caso_de_eloy_descanso_y_entreno(cliente):
-    """67,1 kg, 172 cm, 24 años, sedentario, 5 entrenos y +0,15 kg/semana: ~2.100 en descanso, ~2.550-2.650 en
+    """67,1 kg, 172 cm, 24 años, sedentario, 5 entrenos y +0,15 kg/semana: ~2.100 en descanso, ~2.450-2.600 en
     entreno y ~70 g de grasa (con el #49 salían 2.784 kcal, 441 g de hidratos y 54 g de grasa en entreno)."""
     cliente.patch("/api/perfil", json=ELOY)
     cliente.put("/api/pesos/2026-12-17", json={"kg": 67.1})
@@ -120,7 +179,7 @@ def test_caso_de_eloy_descanso_y_entreno(cliente):
     assert martes["objetivo"]["kcal"] == round(BMR_ELOY * 1.2 + superavit) == 2122
     # jueves sin datos del reloj: la estimación de una sesión de gym
     jueves = cliente.get("/api/resumen?fecha=2026-12-24").json()
-    assert jueves["objetivo"]["kcal"] == round(BMR_ELOY * 1.2 + 400 + superavit) == 2522
+    assert jueves["objetivo"]["kcal"] == round(BMR_ELOY * 1.2 + 320 + superavit) == 2442
     assert jueves["gasto"]["detalle"]["entreno_fuente"] == "gym"
     # con las kcal activas del reloj, esas
     cliente.patch("/api/dias/2026-12-17", json={"kcal_ejercicio": 490})
@@ -130,8 +189,8 @@ def test_caso_de_eloy_descanso_y_entreno(cliente):
     o = r["objetivo"]
     assert (o["proteina"], o["grasa"]) == (134, 67)
     assert abs(o["proteina"] * 4 + o["hidratos"] * 4 + o["grasa"] * 9 - o["kcal"]) < 10
-    # gasto medio de la semana: ~2.250, no los 2.523 del #49
-    assert r["gasto"]["media"] == round(BMR_ELOY * 1.2 + 5 * 400 / 7) == 2243
+    # gasto medio de la semana: ~2.190, no los 2.523 del #49
+    assert r["gasto"]["media"] == round(BMR_ELOY * 1.2 + 5 * 320 / 7) == 2186
     assert r["gasto"]["fuente"] == "formula"
 
 
@@ -171,8 +230,8 @@ def test_dia_futuro_con_el_gasto_real_de_hoy_y_la_diferencia_de_entreno(cliente)
     lunes = futuro - timedelta(days=futuro.weekday())       # entreno según el perfil (0, 2, 4)
     entreno, descanso = (cliente.get(f"/api/resumen?fecha={f}").json()["gasto"] for f in (lunes, lunes + timedelta(1)))
     assert (entreno["fuente"], entreno["media"]) == ("adaptativo", 2500)
-    base = 2500 - 3 * 400 / 7                               # la media real menos los entrenos de la semana
-    assert (descanso["kcal"], entreno["kcal"]) == (round(base), round(base + 400))
+    base = 2500 - 3 * 320 / 7                               # la media real menos los entrenos de la semana
+    assert (descanso["kcal"], entreno["kcal"]) == (round(base), round(base + 320))
 
 
 def test_definir_baja_calorias_y_mantener_no_cambia():

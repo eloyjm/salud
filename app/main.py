@@ -183,7 +183,19 @@ def _es_entreno(perfil: dict, dia: dict | None, fecha: date) -> bool:
     return fecha.weekday() in (perfil.get("dias_entreno") or [])
 
 
-def _calculo(perfil, pesos, kcal_dia, fecha: date, dia: dict | None) -> dict:
+def _sesiones_medidas(c, perfil: dict) -> list[tuple[date, str, float]]:
+    """(fecha, tipo, kcal) de los entrenos pasados con kcal del reloj. Sin openGym no se sabe de qué tipo fue cada
+    uno: ninguno (y valen las estimaciones fijas)."""
+    dias_gym, hoy = entrenos.dias_con_entreno(), _hoy()
+    if dias_gym is None:
+        return []
+    filas = [(date.fromisoformat(d["fecha"]), dict(d)) for d in
+             c.execute("SELECT * FROM dias WHERE kcal_ejercicio > 0 AND fecha < ? ORDER BY fecha", (hoy.isoformat(),))]
+    return [(f, calculos.tipo_sesion(perfil, f, hoy, dias_gym), d["kcal_ejercicio"])
+            for f, d in filas if _es_entreno(perfil, d, f)]
+
+
+def _calculo(perfil, pesos, kcal_dia, medidas, fecha: date, dia: dict | None) -> dict:
     """Gasto y objetivo de un día. `gasto.kcal` es el del día; `gasto.media`, el medio de la semana; `gasto.detalle`,
     de qué sale el del día (base sin entreno + kcal del entreno y su fuente: reloj, gym o hyrox)."""
     peso = calculos.peso_tendencia(pesos, fecha)
@@ -191,12 +203,15 @@ def _calculo(perfil, pesos, kcal_dia, fecha: date, dia: dict | None) -> dict:
     adaptativo = calculos.gasto_adaptativo(kcal_dia, pesos, min(fecha, _hoy()))
     entreno = _es_entreno(perfil, dia, fecha)
     base = calculos.gasto_base(perfil, peso, fecha)
+    por_sesion = calculos.kcal_por_sesion(perfil, medidas, min(fecha, _hoy()))
+    entreno_medio = calculos.entreno_medio(perfil, por_sesion)
     if adaptativo:   # la media real, con la misma diferencia entre entreno y descanso que la fórmula
-        base = adaptativo - calculos.entreno_medio(perfil)
+        base = adaptativo - entreno_medio
     gasto = media = detalle = None
     if base:
-        extra, fuente = calculos.kcal_entreno(perfil, fecha, entreno, (dia or {}).get("kcal_ejercicio"))
-        gasto, media = base + extra, adaptativo or base + calculos.entreno_medio(perfil)
+        tipo = calculos.tipo_sesion(perfil, fecha, _hoy(), entrenos.dias_con_entreno())
+        extra, fuente = calculos.kcal_entreno(entreno, (dia or {}).get("kcal_ejercicio"), tipo, por_sesion)
+        gasto, media = base + extra, adaptativo or base + entreno_medio
         detalle = {"base": round(base), "entreno": round(extra), "entreno_fuente": fuente}
     return {"peso_tendencia": peso, "entreno": entreno,
             "gasto": {"kcal": round(gasto) if gasto else None, "media": round(media) if media else None,
@@ -408,11 +423,12 @@ def resumen(fecha: str | None = None):
     f = _fecha(fecha) if fecha else _hoy()
     with closing(_bd()) as c:
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+        medidas = _sesiones_medidas(c, perfil)
         comidas, dia = _comidas(c, f, f), _dia(c, f)
         peso_dia = c.execute("SELECT kg, grasa_pct FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
         supl = suplementos.del_dia(c, f, _es_entreno(perfil, dia, f))
     total = _sumar(comidas)
-    calc = _calculo(perfil, pesos, kcal_dia, f, dia)
+    calc = _calculo(perfil, pesos, kcal_dia, medidas, f, dia)
     falta = ({k: calc["objetivo"][k] - total[k] for k in total} if calc["objetivo"] else None)
     return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
             "comidas": comidas, "dia": dia, "peso": peso_dia["kg"] if peso_dia else None,
@@ -432,12 +448,13 @@ def comparar_menu(semana: str | None = None):
     lunes = f - timedelta(days=f.weekday())
     with closing(_bd()) as c:
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+        medidas = _sesiones_medidas(c, perfil)
         menu, _ = cocina.menu_de(c, lunes)
         platos, productos = cocina.platos_y_productos(c)
         dias = []
         for n in range(7):
             fecha = lunes + timedelta(days=n)
-            calc = _calculo(perfil, pesos, kcal_dia, fecha, _dia(c, fecha))
+            calc = _calculo(perfil, pesos, kcal_dia, medidas, fecha, _dia(c, fecha))
             tomas = menu["dias"][n] if menu and n < len(menu["dias"]) else []
             planeado = cocina.completar_tomas(tomas, platos, productos) if tomas else None
             obj = calc["objetivo"]
@@ -472,11 +489,12 @@ def lo_que_falta(fecha: str | None = None, kcal: float = Query(0, ge=0, le=10000
     supuesto = {"kcal": kcal, "proteina": proteina, "hidratos": hidratos, "grasa": grasa}
     with closing(_bd()) as c:
         perfil, pesos, kcal_dia, dia = _perfil(c), _pesos(c), _kcal_por_dia(c), _dia(c, f)
+        medidas = _sesiones_medidas(c, perfil)
         apuntado = _sumar(_comidas(c, f, f))
         productos = existencias.poner_al_dia(c, _ahora())
         c.commit()
         opciones = cocina.opciones_para_completar(c, productos)
-    calc = _calculo(perfil, pesos, kcal_dia, f, dia)
+    calc = _calculo(perfil, pesos, kcal_dia, medidas, f, dia)
     if not calc["objetivo"]:
         raise HTTPException(409, "Faltan datos del perfil o un pesaje para tener objetivos")
     objetivo = {k: calc["objetivo"][k] for k in calculos.MACROS}
@@ -494,6 +512,7 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
     ini = fin - timedelta(days=dias - 1)
     with closing(_bd()) as c:
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+        medidas = _sesiones_medidas(c, perfil)
         comidas = _comidas(c, ini, fin)
         info = {r["fecha"]: dict(r) for r in c.execute("SELECT * FROM dias WHERE fecha BETWEEN ? AND ?",
                                                        (ini.isoformat(), fin.isoformat()))}
@@ -505,7 +524,7 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
         f = ini + timedelta(days=n)
         clave = f.isoformat()
         del_dia = [x for x in comidas if x["cuando"].startswith(clave)]
-        calc = _calculo(perfil, pesos, kcal_dia, f, info.get(clave))
+        calc = _calculo(perfil, pesos, kcal_dia, medidas, f, info.get(clave))
         serie.append({"fecha": clave, "comidas": len(del_dia), **_sumar(del_dia), "peso": peso_de.get(clave),
                       "grasa_pct": grasa_de.get(clave),
                       "peso_tendencia": calc["peso_tendencia"], "entreno": calc["entreno"],
@@ -516,7 +535,7 @@ def tendencia(dias: int = Query(30, ge=7, le=365), hasta: str | None = None):
     medias = ({k: round(sum(d[k] for d in apuntados) / len(apuntados)) for k in ("kcal", "proteina", "hidratos",
                                                                               "grasa")} if apuntados else None)
     con_peso = [d["peso_tendencia"] for d in serie if d["peso_tendencia"]]
-    gasto = _calculo(perfil, pesos, kcal_dia, fin, None)["gasto"]
+    gasto = _calculo(perfil, pesos, kcal_dia, medidas, fin, None)["gasto"]
     return {"desde": ini.isoformat(), "hasta": fin.isoformat(), "dias_apuntados": len(apuntados),
             "medias_dias_apuntados": medias,
             "variacion_peso": round(con_peso[-1] - con_peso[0], 2) if len(con_peso) > 1 else None,
