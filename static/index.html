@@ -794,13 +794,13 @@ function hojaProducto(p) {
   let gramos = opciones[0].g;
   abrirHoja(`<button class="tres-puntos" id="mas-prod" aria-label="Más opciones">⋯</button><div class="cab"><div class="foto ${p.foto ? "" : `sin cat-${p.categoria || "otros"}`}">${p.foto ? `<img src="/api/productos/${p.id}/foto?v=${encodeURIComponent(p.foto)}" alt="">`
       : CATS[p.categoria || "otros"][1]}</div><div><h2>${esc(p.nombre)}</h2><p>${[p.marca, CATS[p.categoria || "otros"][0]].filter(Boolean).map(esc).join(" · ")}</p>
-      <p>🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}${p.va_en ? ` · va en el viaje del ${esc(fechaViaje(p.va_en.fecha))}` : ""}</p>
+      <p>${p.no_se_compra ? "🏠 Casero: no se compra" : `🛒 ${esc(p.supermercado ? (SUPERMERCADOS.find(([s]) => s === p.supermercado) || [, p.supermercado])[1] : "Donde sea")}${p.va_en ? ` · va en el viaje del ${esc(fechaViaje(p.va_en.fecha))}` : ""}`}</p>
       ${p.racion || p.racion_g ? `<p>Ración: ${esc(racionTxt(p))}</p>` : ""}</div></div>
     <div class="acciones-prod" id="acciones-prod" hidden>
       <button id="buscar-foto"><span>🔎</span>${p.foto ? "Cambiar foto (buscar en internet)" : "Buscar foto en internet"}</button>
       <label><span>📷</span>Hacer foto<input type="file" accept="image/*" id="subir-foto" hidden></label>
       <div class="fila-super"><span>🛒</span>Se compra en
-        <div class="rapidas" id="super-prod">${SUPERMERCADOS.map(([s, t]) => `<button data-s="${s || ""}" class="${(p.supermercado || null) === s ? "activo" : ""}">${esc(t)}</button>`).join("")}</div></div>
+        <div class="rapidas" id="super-prod">${SUPERMERCADOS.map(([s, t]) => `<button data-s="${s || ""}" class="${!p.no_se_compra && (p.supermercado || null) === s ? "activo" : ""}">${esc(t)}</button>`).join("")}<button data-no="1" class="${p.no_se_compra ? "activo" : ""}">No se compra (casero)</button></div></div>
       <div id="candidatas"></div>
     </div>
     <div class="existencias">
@@ -859,9 +859,10 @@ function hojaProducto(p) {
   $("mas-prod").onclick = () => { $("acciones-prod").hidden = !$("acciones-prod").hidden; };
   $("super-prod").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    const q = await enviar(`/api/productos/${p.id}`, "PATCH", { supermercado: b.dataset.s || null }).catch(() => null);
+    const cambio = b.dataset.no ? { no_se_compra: true } : { supermercado: b.dataset.s || null, no_se_compra: false };
+    const q = await enviar(`/api/productos/${p.id}`, "PATCH", cambio).catch(() => null);
     if (!q) return avisar("No se ha podido cambiar");
-    Object.assign(p, q); avisar(`Se compra en ${b.textContent}`); hojaProducto(p);
+    Object.assign(p, q); avisar(b.dataset.no ? "No se compra: no sale en la lista" : `Se compra en ${b.textContent}`); hojaProducto(p);
     if (!$("p-cocina").hidden) pintarCocina();
   };
   // Foto: de Open Food Facts (buscando por nombre y marca) o hecha con el móvil

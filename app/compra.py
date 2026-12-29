@@ -55,7 +55,10 @@ DERIVA, DERIVA_MIN_G = .2, 20
 
 # --- súper y fechas ----------------------------------------------------------------------------------------------
 def supers_de(p: dict) -> list[str]:
-    """Dónde se compra, el preferido primero; «donde sea», en cualquiera de los físicos."""
+    """Dónde se compra, el preferido primero; «donde sea», en cualquiera de los físicos; lo que no se compra (lo
+    casero), en ninguno: sin viaje, ni línea, ni rotura, ni recuento."""
+    if p.get("no_se_compra"):
+        return []
     alt = ex.alternativos(p)
     return [p["supermercado"], *alt] if p["supermercado"] else alt or list(FISICOS)
 

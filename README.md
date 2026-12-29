@@ -82,6 +82,9 @@ Una sola cuenta para despensa, lista y viajes (encargo 52; el estudio anterior, 
   que gastan en ese tiempo el menú (la semana sin menú, la plantilla: `estimado`) y el consumo fuera del menú
   (`consumo_extra_semanal`), menos lo que hay, en envases. Sin existencias, todo (`sin_recuento`). Lo que nada gasta no
   sale nunca (salvo apuntado a mano). Sin acopio: un ciclo, y la despensa no es ilimitada.
+- **Lo que no se compra** (`no_se_compra`: lo casero, como las croquetas que hace la abuela): cuenta en existencias y
+  en el menú (`se_acaba` sigue), pero no tiene viaje (`va_en` null) ni sale en la lista, las roturas, el recuento ni
+  las alertas. Lo apuntado a mano sí sale. En la app, «No se compra (casero)» entre los súper del producto.
 - **Roturas**: lo que se acaba antes de su viaje (a mediodía) sale arriba con el texto para Eloy y los otros súper que
   van antes («Faltará Queso fresco el sáb 26 (el Mercadona es el lun 28): ¿adelantas el viaje, lo compras en el Dia el
   jue 24 o cambias el menú?»). No se mueve nada.
@@ -120,7 +123,8 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
 - `POST /api/menu/excepciones` {`fecha`?, `momento`, `tipo`: `saltada` | `cambiada`}: esa comida del menú no cuenta (quita lo apuntado solo y no se apunta después); `DELETE /api/menu/excepciones/<fecha>/<momento>` la vuelve a contar. `GET /api/menu/hoy` dice por momento `a_las` y `excepcion`
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
 - Cocina: `GET|PUT /api/gustos`, `DELETE /api/gustos/<alimento>`; `GET /api/productos?q`, `POST /api/productos`,
-  `PUT|DELETE /api/productos/<id>`, `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el
+  `PUT|DELETE /api/productos/<id>` (el producto entero; `vida_util_dias` y `no_se_compra`, como `supermercado`, se
+  conservan si no se mandan), `GET /api/productos/codigo/<ean>` (despensa u Open Food Facts; solo sale el
   código), `GET /api/productos/<id>/foto` (la de Open Food Facts, bajada al guardar un producto con código de barras
   a `datos/fotos/productos`; es una caché fuera de la copia), `GET /api/productos/<id>/fotos-candidatas` (busca en Open Food Facts por nombre y marca),
   `PUT /api/productos/<id>/foto` ({url} de una candidata) y `POST /api/productos/<id>/foto` (cuerpo: la imagen),
@@ -140,7 +144,7 @@ API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
   ({supermercado, fecha} o null). `PUT /api/productos/<id>/existencias` ({existencias}: un recuento, o {delta}; devuelve
   el producto y `picoteo`, null o lo cambiado); `PATCH /api/productos/<id>` (`unidad`, `consumo_extra_semanal`,
   `supermercado`, `alternativos` (lista de súper), `vida_util_dias` (null: la de su categoría; cada producto lleva
-  también `vida_util`, la que vale)).
+  también `vida_util`, la que vale) y `no_se_compra` (true: fuera de la compra)).
 - **La compra** (el contrato que usa Jarvis; ver «La compra»):
   - `GET /api/compra/viajes`: `{viajes, roturas, sin_viaje, plantilla, por_comprar}`. `viajes`, por fecha, uno por súper
     (y, si el de hoy ya está hecho, también el siguiente): `id`, `supermercado`, `fecha`, `cuando` («hoy», «mañana»,

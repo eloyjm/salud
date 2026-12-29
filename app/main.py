@@ -68,7 +68,18 @@ def _migrar_origen() -> None:
             c.commit()
 
 
+def _migrar_no_se_compra() -> None:
+    """(29/12/2026, encargo 57) `productos.no_se_compra` en la BD que ya existía. Se borra en el siguiente cambio."""
+    DATOS.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DATOS / "salud.db")) as c:
+        columnas = {f[1] for f in c.execute("PRAGMA table_info(productos)")}
+        if columnas and "no_se_compra" not in columnas:
+            c.execute("ALTER TABLE productos ADD COLUMN no_se_compra INTEGER NOT NULL DEFAULT 0")
+            c.commit()
+
+
 _migrar_origen()
+_migrar_no_se_compra()
 with closing(_bd()) as _c:
     for _aviso in compra.migrar(_c, _ahora()):   # encargo 52: se borra en el siguiente cambio
         print("migración de la compra:", _aviso, flush=True)
