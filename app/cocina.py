@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NU
     azucares REAL, fibra REAL, sal REAL, racion_g REAL, racion TEXT, fuente TEXT NOT NULL, nota TEXT,
     categoria TEXT, foto TEXT, envase TEXT, envase_g REAL, supermercado TEXT,
     existencias_g REAL, unidad TEXT, consumo_extra_g REAL NOT NULL DEFAULT 0, ultima_actualizacion TEXT,
-    vida_util_dias INTEGER, alternativos TEXT);
+    vida_util_dias INTEGER, alternativos TEXT, no_se_compra INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS platos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, kcal REAL NOT NULL,
     proteina REAL NOT NULL, hidratos REAL NOT NULL, grasa REAL NOT NULL, ingredientes TEXT NOT NULL DEFAULT '[]',
     preparacion TEXT, nota TEXT, tipo TEXT, porciones TEXT NOT NULL DEFAULT '[]');
@@ -150,6 +150,9 @@ class Producto(BaseModel):
     envase: str | None = Field(None, max_length=60)        # cómo se compra: «paquete de 225 g», «pack de 4», «1 l»
     envase_g: float | None = Field(None, gt=0, le=50000)   # cuánto trae (g o ml), para la lista de la compra
     supermercado: Supermercado | None = None   # dónde se compra; si no se manda al cambiarlo, se conserva
+    # Estos dos, como el supermercado: si no se mandan al cambiarlo, se conservan
+    vida_util_dias: int | None = Field(None, ge=1, le=3650)   # lo que aguanta (sin él, por la categoría)
+    no_se_compra: bool = False   # lo casero (lo que hace la abuela): cuenta en existencias y menús, no en la compra
 
 
 class AjustesProducto(BaseModel):
@@ -158,6 +161,7 @@ class AjustesProducto(BaseModel):
     supermercado: Supermercado | None = None
     alternativos: list[Supermercado] | None = Field(None, max_length=3)   # otros súper donde se puede comprar
     vida_util_dias: int | None = Field(None, ge=1, le=3650)   # lo que aguanta comprado (sin él, por la categoría)
+    no_se_compra: bool = False   # true: no sale en la compra ni en las roturas
     unidad: Literal["envase", "ud", "g", "ml"] | None = None
     consumo_extra_semanal: float = Field(0, ge=0, le=100000)   # lo que gasta fuera del menú, en su unidad
 
@@ -589,8 +593,9 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     @r.put("/productos/{id}")
     def cambiar_producto(id: int, p: Producto):
         campos = _campos(p)
-        if "supermercado" not in p.model_fields_set:   # p. ej. al volver a leer la etiqueta
-            del campos["supermercado"]
+        for k in ("supermercado", "vida_util_dias", "no_se_compra"):   # p. ej. al volver a leer la etiqueta
+            if k not in p.model_fields_set:
+                del campos[k]
         with closing(bd()) as c:
             if not c.execute(f"UPDATE productos SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?",
                              (*campos.values(), id)).rowcount:
@@ -631,7 +636,8 @@ def crear_router(bd, fotos: Path, ahora) -> APIRouter:
     def ver_alertas():
         """Contrato viejo de Jarvis (se va con el encargo 53): lo agotado o con 3 días o menos."""
         with closing(bd()) as c:
-            return [p for p in compra.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")]
+            return [p for p in compra.por_urgencia(c, ahora()) if p["estado"] in ("agotado", "poco")
+                    and not p["no_se_compra"]]
 
     @r.get("/despensa/recuento")
     def ver_recuento(viaje: int | None = None):

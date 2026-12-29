@@ -194,7 +194,7 @@ def vista(p: dict, gasto_semana: float, vida_util: int) -> dict:
     estado = ("sin_datos" if quedan is None else "agotado" if not en_unidad(p, quedan)   # 0, tal como se enseña
               else "poco" if dias is not None and dias <= AVISO_DIAS else "ok")
     return {**{k: v for k, v in p.items() if k not in ("existencias_g", "consumo_extra_g")},
-            "alternativos": alternativos(p), "vida_util": vida_util,
+            "alternativos": alternativos(p), "vida_util": vida_util, "no_se_compra": bool(p.get("no_se_compra")),
             "existencias": en_unidad(p, quedan), "unidad": unidad_de(p), "envase_palabra": envase_palabra(p),
             "existencias_g": None if quedan is None else round(quedan), "unidad_peso": "ml" if es_liquido(p) else "g",
             "consumo_extra_semanal": en_unidad(p, p["consumo_extra_g"]), "consumo_diario": en_unidad(p, diario),

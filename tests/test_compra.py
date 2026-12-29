@@ -344,6 +344,51 @@ def test_contrato_viejo_de_jarvis(cliente, reloj):
     assert [p["id"] for p in cliente.get("/api/despensa/alertas").json()] == [leche]
 
 
+def test_lo_casero_no_se_compra(cliente, reloj):
+    """Las croquetas de la abuela: cuentan en existencias y menús, pero no salen en la compra (ni línea, ni rotura,
+    ni recuento, ni alerta) y no tienen viaje."""
+    reloj(MARTES)
+    croquetas = producto(cliente, "Croquetas de puchero", no_se_compra=True,
+                         vida_util_dias=90)
+    leche = producto(cliente, "Leche", envase="brick de 1 l", envase_g=1000, supermercado="Mercadona")
+    p = plato(cliente, "Croquetas con leche", {"producto_id": croquetas, "gramos": 150},
+              {"producto_id": leche, "gramos": 250})
+    menu(cliente, [[("cena", p, 1)]] * 7, semana="2026-12-21")
+    quedan(cliente, croquetas, 300)                                   # 2 cenas (mar y mié): falta la del jueves
+    quedan(cliente, leche, 0.25)
+    mover(cliente, "Mercadona", "2026-12-28")
+    v = viajes(cliente)
+    assert "Croquetas de puchero" not in todas(cliente) and "Leche" in todas(cliente)
+    assert [r["nombre"] for r in v["roturas"]] == ["Leche"]
+    assert "Croquetas de puchero" not in {x["nombre"] for b in v["viajes"] for x in b["recuento"]}
+    c = next(x for x in cliente.get("/api/productos").json() if x["id"] == croquetas)
+    assert (c["no_se_compra"], c["vida_util"], c["va_en"], c["se_acaba"]) == (True, 90, None, "2026-12-24")
+    assert (c["unidad"], c["existencias"]) == ("g", 300)              # cuenta en existencias
+    assert croquetas not in {x["id"] for x in cliente.get("/api/despensa/alertas").json()}
+    # se vuelve a comprar: sale como cualquier otro («donde sea», en el primer viaje)
+    r = cliente.patch(f"/api/productos/{croquetas}", json={"no_se_compra": False})
+    assert r.status_code == 200 and r.json()["no_se_compra"] is False and r.json()["va_en"]
+    assert "Croquetas de puchero" in todas(cliente)
+
+
+def test_cambiar_producto_entero_con_vida_util_y_no_se_compra(cliente, reloj):
+    """El PUT (la herramienta despensa de Jarvis, accion cambiar) acepta vida_util_dias y no_se_compra; sin ellos,
+    los conserva, como el supermercado."""
+    reloj(MARTES)
+    datos = {"nombre": "Croquetas de puchero", "kcal": 220, "proteina": 8, "hidratos": 20, "grasa": 12}
+    i = cliente.post("/api/productos", json=datos).json()["id"]
+    p = cliente.get("/api/productos").json()[0]
+    assert (p["categoria"], p["vida_util"], p["vida_util_dias"], p["no_se_compra"]) == ("otros", 7, None, False)
+    r = cliente.put(f"/api/productos/{i}", json={**datos, "vida_util_dias": 90, "no_se_compra": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["vida_util"], r.json()["vida_util_dias"], r.json()["no_se_compra"]) == (90, 90, True)
+    r = cliente.put(f"/api/productos/{i}", json={**datos, "nota": "la de la abuela"}).json()
+    assert (r["nota"], r["vida_util"], r["no_se_compra"]) == ("la de la abuela", 90, True)
+    r = cliente.put(f"/api/productos/{i}", json={**datos, "vida_util_dias": None}).json()
+    assert (r["vida_util"], r["vida_util_dias"], r["no_se_compra"]) == (7, None, True)   # null: la de su categoría
+    assert cliente.put(f"/api/productos/{i}", json={**datos, "vida_util_dias": 0}).status_code == 422
+
+
 # --- migración ---------------------------------------------------------------------------------------------------
 ESQUEMA_VIEJO = """
 CREATE TABLE perfil (id INTEGER PRIMARY KEY CHECK (id = 1), datos TEXT NOT NULL);
@@ -512,3 +557,16 @@ def test_nada_de_tests_queda_fuera_de_git():
                        capture_output=True, text=True, check=True)
     ignorados = [f for f in r.stdout.split() if "__pycache__" not in f]
     assert ignorados == []
+
+
+def test_migracion_no_se_compra(tmp_path, monkeypatch):
+    """(encargo 57) La BD de antes gana `productos.no_se_compra` (0) al arrancar, sin tocar lo demás."""
+    import importlib
+    ruta = tmp_path / "salud.db"
+    bd_del_22(ruta)
+    monkeypatch.setenv("SALUD_DATOS", str(tmp_path))
+    import app.main
+    importlib.reload(app.main)
+    c = sqlite3.connect(ruta)
+    assert {f[0] for f in c.execute("SELECT DISTINCT no_se_compra FROM productos")} == {0}
+    c.close()
