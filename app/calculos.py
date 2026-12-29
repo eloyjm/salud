@@ -1,8 +1,8 @@
 """Las cuentas de la dieta: gasto, objetivos del día y tendencia de peso. Funciones puras, sin BD.
 
 - Gasto del día (estimado): Mifflin-St Jeor × factor de la vida diaria SIN el gimnasio (sedentario 1,2) + las kcal
-  activas del entreno de ese día: las del reloj (kcal_ejercicio del día) o, si no hay, la estimación por tipo de
-  sesión del perfil (gym, Hyrox). Un día de descanso es solo BMR × factor.
+  activas del entreno de ese día: las del reloj (kcal_ejercicio del día) o, si no hay, la estimación de su tipo de
+  sesión (gym, Hyrox): la media de las últimas medidas por el reloj. Un día de descanso es solo BMR × factor.
 - Gasto real (adaptativo): con al menos MIN_DIAS_COMIDA días apuntados y pesos al principio y al final de una ventana
   de VENTANA días, gasto medio = media de lo comido − variación de peso × KCAL_KG / días. Corrige a la fórmula y al
   reloj: si comes 2.300 y tu peso no se mueve, gastas 2.300. El de cada día conserva la diferencia entre entreno y
@@ -16,14 +16,18 @@
 import heapq
 from datetime import date
 from itertools import combinations, product
+from statistics import mean, median
 
 KCAL_KG = 7700          # kcal por kg de peso corporal (aprox.)
 VENTANA = 21            # días para el gasto adaptativo
 MIN_DIAS_COMIDA = 14    # días con comidas apuntadas dentro de la ventana para fiarse
 # Vida diaria sin el gimnasio (los entrenos se suman aparte): 1,2 es teletrabajo y poco más
 FACTORES = {"sedentario": 1.2, "ligero": 1.375, "moderado": 1.55, "muy_activo": 1.725}
-# kcal activas de una sesión cuando el reloj no ha apuntado nada; en el perfil, kcal_gym y kcal_hyrox
-KCAL_SESION = {"gym": 400, "hyrox": 450}
+# kcal activas de una sesión sin dato del reloj mientras no haya MIN_SESIONES medidas de su tipo
+KCAL_SESION = {"gym": 320, "hyrox": 490}
+ULTIMAS_SESIONES, MIN_SESIONES = 8, 3
+# Fuera de esta franja alrededor de la mediana no cuenta: el reloj a medias, o un partido sumado al entreno
+SESION_NORMAL = (0.6, 1.5)
 PROTEINA_G_KG = 2.0
 GRASA_G_KG, GRASA_MIN_G_KG = 1.0, 0.8
 # Ritmo por defecto, en fracción del peso por semana
@@ -55,29 +59,50 @@ def gasto_base(perfil: dict, peso: float | None, hoy: date) -> float | None:
     return bmr * FACTORES[perfil.get("actividad") or "ligero"]
 
 
-def tipo_sesion(perfil: dict, dia_semana: int) -> str:
+def tipo_sesion(perfil: dict, fecha: date, hoy: date, dias_gym: set[str] | None) -> str:
+    """gym o hyrox. Con sesión en openGym (dias_gym; None si no se sabe), gym; un entreno ya pasado sin ella, Hyrox.
+    Hoy sin sesión todavía y los días futuros, lo que diga el perfil (dias_hyrox)."""
+    if dias_gym is not None:
+        if fecha.isoformat() in dias_gym:
+            return "gym"
+        if fecha < hoy:
+            return "hyrox"
+    return _tipo_perfil(perfil, fecha.weekday())
+
+
+def _tipo_perfil(perfil: dict, dia_semana: int) -> str:
     return "hyrox" if dia_semana in (perfil.get("dias_hyrox") or []) else "gym"
 
 
-def kcal_sesion(perfil: dict, tipo: str) -> float:
-    valor = perfil.get(f"kcal_{tipo}")
-    return KCAL_SESION[tipo] if valor is None else valor
+def kcal_por_sesion(perfil: dict, medidas: list[tuple[date, str, float]], antes_de: date) -> dict[str, float]:
+    """{tipo: kcal activas estimadas de una sesión}: lo fijado en el perfil (kcal_gym, kcal_hyrox); si no, la media de
+    las últimas medidas por el reloj antes de esa fecha, sin las que se salen de lo normal; si hay pocas, KCAL_SESION.
+    medidas: (fecha, tipo, kcal), por fecha."""
+    salida = {}
+    for tipo, por_defecto in KCAL_SESION.items():
+        kcal = [k for f, t, k in medidas if t == tipo and f < antes_de][-ULTIMAS_SESIONES:]
+        if perfil.get(f"kcal_{tipo}") is not None:
+            salida[tipo] = perfil[f"kcal_{tipo}"]
+        elif len(kcal) < MIN_SESIONES:
+            salida[tipo] = por_defecto
+        else:
+            minimo, maximo = (x * median(kcal) for x in SESION_NORMAL)
+            salida[tipo] = mean([k for k in kcal if minimo <= k <= maximo] or [median(kcal)])
+    return salida
 
 
-def kcal_entreno(perfil: dict, fecha: date, entreno: bool, kcal_reloj: float | None) -> tuple[float, str | None]:
+def kcal_entreno(entreno: bool, kcal_reloj: float | None, tipo: str,
+                 por_sesion: dict[str, float]) -> tuple[float, str | None]:
     """(kcal activas del ejercicio del día, de dónde salen): las del reloj si las hay (también un partido en un día
     de descanso); si no, en un día de entreno, la estimación de su tipo de sesión; si no, 0."""
     if kcal_reloj:
         return kcal_reloj, "reloj"
-    if entreno:
-        tipo = tipo_sesion(perfil, fecha.weekday())
-        return kcal_sesion(perfil, tipo), tipo
-    return 0.0, None
+    return (por_sesion[tipo], tipo) if entreno else (0.0, None)
 
 
-def entreno_medio(perfil: dict) -> float:
+def entreno_medio(perfil: dict, por_sesion: dict[str, float]) -> float:
     """kcal de entreno por día de media en una semana del perfil (sus días de entreno con su estimación)."""
-    return sum(kcal_sesion(perfil, tipo_sesion(perfil, d)) for d in set(perfil.get("dias_entreno") or [])) / 7
+    return sum(por_sesion[_tipo_perfil(perfil, d)] for d in set(perfil.get("dias_entreno") or [])) / 7
 
 
 def gasto_adaptativo(kcal_por_dia: dict[str, float], pesos: list[tuple[str, float]], hoy: date) -> float | None:

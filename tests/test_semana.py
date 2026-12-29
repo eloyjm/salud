@@ -62,7 +62,7 @@ def test_cambiar_el_entreno_de_dia_y_comparar_la_semana(cliente):
     antes = cliente.get("/api/menus/comparar?semana=2026-12-17").json()
     assert antes["semana"] == "2026-12-14" and antes["menu"]["nombre"] == "S"
     sab, dom = antes["dias"][5], antes["dias"][6]
-    assert (sab["dia"], sab["entreno"], sab["objetivo"]["kcal"]) == ("sábado", True, 2522)
+    assert (sab["dia"], sab["entreno"], sab["objetivo"]["kcal"]) == ("sábado", True, 2442)
     assert (dom["entreno"], dom["objetivo"]["kcal"]) == (False, 2122)
 
     cliente.patch("/api/dias/2026-12-19", json={"entreno": False})
@@ -71,7 +71,7 @@ def test_cambiar_el_entreno_de_dia_y_comparar_la_semana(cliente):
     r = cliente.get("/api/menus/comparar?semana=2026-12-14").json()
     sab, dom = r["dias"][5], r["dias"][6]
     assert (sab["entreno"], sab["entreno_kcal"], sab["objetivo"]["kcal"]) == (False, 0, 2122)
-    assert (dom["entreno"], dom["entreno_fuente"], dom["objetivo"]["kcal"]) == (True, "gym", 2522)
+    assert (dom["entreno"], dom["entreno_fuente"], dom["objetivo"]["kcal"]) == (True, "gym", 2442)
     # sábado: planeado 2.100 frente a 2.122; cada macro con su diferencia y qué hacer
     assert sab["planeado"] == {"kcal": 2100, "proteina": 120, "hidratos": 240, "grasa": 60}
     o = sab["objetivo"]
@@ -84,7 +84,7 @@ def test_cambiar_el_entreno_de_dia_y_comparar_la_semana(cliente):
     # una semana sin menú: objetivos sí, planeado no
     vacia = cliente.get("/api/menus/comparar?semana=2027-01-04").json()
     assert vacia["menu"] is None and vacia["total"] is None
-    assert vacia["dias"][0]["objetivo"]["kcal"] == 2522 and vacia["dias"][0]["planeado"] is None
+    assert vacia["dias"][0]["objetivo"]["kcal"] == 2442 and vacia["dias"][0]["planeado"] is None
 
 
 def test_lo_que_falta_si_come_fuera(cliente):

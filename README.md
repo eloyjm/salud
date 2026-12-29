@@ -11,8 +11,14 @@ Este repo solo tiene el código; los datos están en el servidor (`~/salud/datos
 
 - **Gasto del día** (estimado): Mifflin-St Jeor × actividad de la vida diaria sin el gimnasio (sedentario 1,2,
   ligero 1,375, moderado 1,55, muy activo 1,725) + las kcal activas del entreno de ese día: las del reloj
-  (`kcal_ejercicio` del día) o, si no las hay, la estimación de la sesión del perfil (`kcal_gym` 400, `kcal_hyrox` 450;
-  los días de Hyrox, en `dias_hyrox`). Un día de descanso es solo BMR × actividad.
+  (`kcal_ejercicio` del día) o, si no las hay, la estimación de su tipo de sesión. Un día de descanso es solo BMR ×
+  actividad.
+- **Tipo de sesión**: con sesión en openGym ese día, gym; un entreno ya pasado sin ella, Hyrox; hoy (sin sesión aún) y
+  los días futuros, Hyrox si está en `dias_hyrox` del perfil y si no, gym.
+- **kcal estimadas de una sesión**: la media de las últimas 8 de ese tipo medidas por el reloj antes de esa fecha, sin
+  las que bajan del 60 % o pasan del 150 % de su mediana (el reloj a medias, un partido sumado al entreno). Con menos
+  de 3, o sin openGym, 320 en gym y 490 en Hyrox. `kcal_gym` y `kcal_hyrox` del perfil, si se ponen, mandan sobre la
+  media.
 - **Gasto real**: con 14 días de comidas apuntados en las últimas 3 semanas y pesajes al principio y al final, media
   de lo comido − variación de peso × 7700 / días. Corrige a la fórmula y al reloj; el de cada día es esa media − la
   media de los entrenos del perfil + el entreno del día (la misma diferencia entre entreno y descanso). Hasta tenerlo,
@@ -117,8 +123,8 @@ Una sola cuenta para despensa, lista y viajes (encargo 52; el estudio anterior, 
 | `scripts/desplegar.sh` | `salud-github.timer` cada 5 min: tests → copia de la BD → avance → reinicio → `/salud` → vuelta atrás |
 
 API (solo 127.0.0.1 y la tailnet, sin token, como pelucos):
-- `GET|PATCH /api/perfil` (nacimiento, sexo, altura_cm, actividad, objetivo, ritmo_kg_semana, dias_entreno 0=lunes,
-  proteina_g_kg, grasa_g_kg, notas, cadencia_compra y envio_dias: {súper: días})
+- `GET|PATCH /api/perfil` (nacimiento, sexo, altura_cm, actividad, objetivo, ritmo_kg_semana, dias_entreno y dias_hyrox 0=lunes,
+  kcal_gym, kcal_hyrox, proteina_g_kg, grasa_g_kg, notas, cadencia_compra y envio_dias: {súper: días})
 - `POST /api/comidas`, `GET /api/comidas?desde&hasta`, `PATCH|DELETE /api/comidas/<id>` (`cantidad` aparte: «2 huevos», «175 g de pasta»; con `plato_id` o `producto_id`, si no se da, la porción del plato o los gramos)
 - `POST /api/menu/excepciones` {`fecha`?, `momento`, `tipo`: `saltada` | `cambiada`}: esa comida del menú no cuenta (quita lo apuntado solo y no se apunta después); `DELETE /api/menu/excepciones/<fecha>/<momento>` la vuelve a contar. `GET /api/menu/hoy` dice por momento `a_las` y `excepcion`
 - `PUT|DELETE /api/pesos/<fecha>` (kg y, opcional, grasa_pct de la báscula), `PATCH /api/dias/<fecha>` (entreno, pasos, kcal_ejercicio, sueno_h, nota)
