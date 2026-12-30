@@ -162,9 +162,26 @@ def test_gasto_adaptativo_corrige_la_formula():
     # pierde 0,03 kg al día comiendo 2500 → gasta 2500 + 0,03·7700 = 2731
     pesos = [(d.isoformat(), 80 + 0.03 * (hoy - d).days) for d in sorted(dias)]
     assert round(calculos.gasto_adaptativo(kcal, pesos, hoy)) == 2731
-    # con solo dos pesajes, lo mismo
-    assert round(calculos.gasto_adaptativo(kcal, [pesos[3], pesos[-2]], hoy)) == 2731
+    # con tres pesajes en cada extremo, lo mismo; con uno solo (29/12/2026: un pesaje raro lo movía 400 kcal), nada
+    assert round(calculos.gasto_adaptativo(kcal, pesos[:3] + pesos[-3:], hoy)) == 2731
+    assert calculos.gasto_adaptativo(kcal, [pesos[3], pesos[-2]], hoy) is None
     assert calculos.gasto_adaptativo(dict(list(kcal.items())[:5]), pesos, hoy) is None   # pocos días apuntados
+
+
+def test_gasto_medio_no_salta_de_un_dia_a_otro():
+    """Arranca en la fórmula y va hacia el adaptativo como mucho 100 kcal al día."""
+    hoy = date(2026, 12, 30)
+    formula = lambda d: 2500   # noqa: E731
+    assert calculos.gasto_medio({}, [], hoy, formula) == (2500, False)
+    # 14 días apuntados comiendo 3000 con el peso quieto: el adaptativo dice 3000, pero sale por primera vez hoy
+    kcal = {(hoy - timedelta(days=n)).isoformat(): 3000 for n in range(1, 15)}
+    pesos = [((hoy - timedelta(days=n)).isoformat(), 70) for n in range(21, 0, -1)]
+    assert calculos.gasto_adaptativo(kcal, pesos, hoy - timedelta(days=1)) is None
+    assert calculos.gasto_medio(kcal, pesos, hoy, formula) == (2600, True)
+    # con el adaptativo desde hace una semana, ya lo ha alcanzado
+    kcal |= {(hoy - timedelta(days=n)).isoformat(): 3000 for n in range(15, 30)}
+    pesos = [((hoy - timedelta(days=n)).isoformat(), 70) for n in range(30, 0, -1)]
+    assert calculos.gasto_medio(kcal, pesos, hoy, formula) == (3000, True)
 
 
 def test_caso_de_eloy_descanso_y_entreno(cliente):

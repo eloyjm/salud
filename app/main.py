@@ -18,7 +18,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import calculos, cocina, compra, entrenos, existencias, menu_comido, suplementos
+from . import ajuste, calculos, cocina, compra, entrenos, existencias, menu_comido, suplementos
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = RAIZ / "static"
@@ -43,14 +43,51 @@ CREATE TABLE IF NOT EXISTS dias (fecha TEXT PRIMARY KEY, entreno INTEGER, pasos 
 """
 
 
-def _bd() -> sqlite3.Connection:
+def _bd(ajustar: bool = True) -> sqlite3.Connection:
     DATOS.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DATOS / "salud.db")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA + cocina.ESQUEMA + compra.ESQUEMA + suplementos.ESQUEMA + menu_comido.ESQUEMA)
     menu_comido.dar_por_comido(c, _ahora())   # lo del menú cuya hora ha pasado, apuntado solo
+    if ajustar:
+        _ajustar_menus(c)                      # y lo que queda, cuadrado con el objetivo de cada día
     return c
+
+
+def _ajustar_menus(c) -> None:
+    """Cuadra con su objetivo los días del menú desde hoy (ajuste.py); de hoy, solo lo que aún no se ha comido."""
+    ahora, hoy = _ahora(), _hoy()
+    lunes = hoy - timedelta(days=hoy.weekday())
+    menus = [cocina._fila(f) for f in c.execute(
+        "SELECT * FROM menus WHERE id IN (SELECT MIN(id) FROM menus WHERE semana >= ? GROUP BY semana)",
+        (lunes.isoformat(),))]
+    if not menus:
+        return
+    perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
+    medidas = _sesiones_medidas(c, perfil)
+    platos, _ = cocina.platos_y_productos(c)
+    excepciones = {m for (m,) in c.execute("SELECT momento FROM menu_excepciones WHERE fecha = ?", (hoy.isoformat(),))}
+    apuntados = {tuple(f) for f in c.execute("SELECT momento, plato_id FROM comidas WHERE cuando >= ? AND cuando < ?",
+                                             (hoy.isoformat(), (hoy + timedelta(days=1)).isoformat()))}
+    for menu in menus:
+        cambiado = False
+        for n, tomas in enumerate(menu["dias"]):
+            fecha = date.fromisoformat(menu["semana"]) + timedelta(days=n)
+            if fecha < hoy or not tomas:
+                continue
+            objetivo = _calculo(perfil, pesos, kcal_dia, medidas, fecha, _dia(c, fecha))["objetivo"]
+            if not objetivo:
+                return
+            fijas = {i for i, t in enumerate(tomas) if fecha == hoy and (
+                datetime.combine(hoy, menu_comido.HORA_MOMENTO[t["momento"]]) <= ahora
+                or t["momento"] in excepciones or (t["momento"], t.get("plato_id")) in apuntados)}
+            nuevas = ajuste.ajustar_dia(tomas, platos, objetivo["kcal"], fijas)
+            if nuevas:
+                menu["dias"][n], cambiado = nuevas, True
+        if cambiado:
+            c.execute("UPDATE menus SET dias = ? WHERE id = ?", (json.dumps(menu["dias"], ensure_ascii=False), menu["id"]))
+            c.commit()
 
 
 def _ahora() -> datetime:
@@ -80,7 +117,7 @@ def _migrar_no_se_compra() -> None:
 
 _migrar_origen()
 _migrar_no_se_compra()
-with closing(_bd()) as _c:
+with closing(_bd(ajustar=False)) as _c:   # aquí aún no están las cuentas del día
     for _aviso in compra.migrar(_c, _ahora()):   # encargo 52: se borra en el siguiente cambio
         print("migración de la compra:", _aviso, flush=True)
 
@@ -195,23 +232,38 @@ def _sesiones_medidas(c, perfil: dict) -> list[tuple[date, str, float]]:
             for f, d in filas if _es_entreno(perfil, d, f)]
 
 
+def _gasto_medio(perfil, pesos, kcal_dia, hasta: date, entreno_medio: float) -> tuple[float | None, bool]:
+    """El gasto medio suavizado (calculos.gasto_medio). Se repite para cada día de una semana con los mismos datos:
+    se guarda el último."""
+    clave = (json.dumps(perfil, sort_keys=True, default=str), tuple(pesos), tuple(sorted(kcal_dia.items())),
+             hasta, entreno_medio)
+    if _GASTO_MEDIO.get("clave") != clave:
+        def formula(d: date) -> float | None:
+            base = calculos.gasto_base(perfil, calculos.peso_tendencia(pesos, d), d)
+            return base + entreno_medio if base else None
+        _GASTO_MEDIO.update(clave=clave, valor=calculos.gasto_medio(kcal_dia, pesos, hasta, formula))
+    return _GASTO_MEDIO["valor"]
+
+
+_GASTO_MEDIO: dict = {}
+
+
 def _calculo(perfil, pesos, kcal_dia, medidas, fecha: date, dia: dict | None) -> dict:
     """Gasto y objetivo de un día. `gasto.kcal` es el del día; `gasto.media`, el medio de la semana; `gasto.detalle`,
     de qué sale el del día (base sin entreno + kcal del entreno y su fuente: reloj, gym o hyrox)."""
     peso = calculos.peso_tendencia(pesos, fecha)
     # Un día futuro (el menú) va con el gasto de hoy: su ventana tendría días aún sin apuntar
-    adaptativo = calculos.gasto_adaptativo(kcal_dia, pesos, min(fecha, _hoy()))
+    hasta = min(fecha, _hoy())
     entreno = _es_entreno(perfil, dia, fecha)
-    base = calculos.gasto_base(perfil, peso, fecha)
-    por_sesion = calculos.kcal_por_sesion(perfil, medidas, min(fecha, _hoy()))
+    por_sesion = calculos.kcal_por_sesion(perfil, medidas, hasta)
     entreno_medio = calculos.entreno_medio(perfil, por_sesion)
-    if adaptativo:   # la media real, con la misma diferencia entre entreno y descanso que la fórmula
-        base = adaptativo - entreno_medio
-    gasto = media = detalle = None
-    if base:
+    media, adaptativo = _gasto_medio(perfil, pesos, kcal_dia, hasta, entreno_medio)
+    gasto = detalle = None
+    if media:   # la media, con la misma diferencia entre entreno y descanso que la fórmula
+        base = media - entreno_medio
         tipo = calculos.tipo_sesion(perfil, fecha, _hoy(), entrenos.dias_con_entreno())
         extra, fuente = calculos.kcal_entreno(entreno, (dia or {}).get("kcal_ejercicio"), tipo, por_sesion)
-        gasto, media = base + extra, adaptativo or base + entreno_medio
+        gasto = base + extra
         detalle = {"base": round(base), "entreno": round(extra), "entreno_fuente": fuente}
     return {"peso_tendencia": peso, "entreno": entreno,
             "gasto": {"kcal": round(gasto) if gasto else None, "media": round(media) if media else None,

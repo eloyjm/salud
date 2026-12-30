@@ -6,7 +6,10 @@
 - Gasto real (adaptativo): con al menos MIN_DIAS_COMIDA días apuntados y pesos al principio y al final de una ventana
   de VENTANA días, gasto medio = media de lo comido − variación de peso × KCAL_KG / días. Corrige a la fórmula y al
   reloj: si comes 2.300 y tu peso no se mueve, gastas 2.300. El de cada día conserva la diferencia entre entreno y
-  descanso: media real − media de los entrenos de la semana + el entreno de ese día.
+  descanso: media real − media de los entrenos de la semana + el entreno de ese día. Cada tramo de 7 días de los
+  extremos necesita MIN_PESOS_TRAMO pesajes: con uno solo, un pesaje raro movía el gasto 400 kcal (29-30/12/2026).
+- Gasto medio que se usa (gasto_medio): arranca en el de la fórmula DIAS_SUAVIZADO días atrás y cada día se acerca al
+  adaptativo (o a la fórmula, sin él) como mucho MAX_CAMBIO_DIA kcal: el objetivo no salta de un día a otro.
 - Objetivo: gasto del día + ritmo (kg/semana) × KCAL_KG / 7: superávit en volumen, déficit en definir, nada en mantener.
 - Macros: proteína 2 g/kg, grasa 1 g/kg (nunca menos de 0,8) y los hidratos, lo que queda.
 - Planeado frente a objetivo: diferencia (planeado − objetivo) y ajuste por macro (ok, falta, sobra) con TOLERANCIA.
@@ -14,13 +17,17 @@
   mejor lo cuadran (kcal y proteína primero; pasarse de kcal pesa el doble que quedarse corto).
 """
 import heapq
-from datetime import date
+from collections.abc import Callable
+from datetime import date, timedelta
 from itertools import combinations, product
 from statistics import mean, median
 
 KCAL_KG = 7700          # kcal por kg de peso corporal (aprox.)
 VENTANA = 21            # días para el gasto adaptativo
 MIN_DIAS_COMIDA = 14    # días con comidas apuntadas dentro de la ventana para fiarse
+MIN_PESOS_TRAMO = 3     # pesajes en cada tramo de 7 días de los extremos de la ventana
+MAX_CAMBIO_DIA = 100    # lo que puede moverse el gasto medio de un día al siguiente
+DIAS_SUAVIZADO = 45     # desde cuándo se sigue el gasto medio día a día
 # Vida diaria sin el gimnasio (los entrenos se suman aparte): 1,2 es teletrabajo y poco más
 FACTORES = {"sedentario": 1.2, "ligero": 1.375, "moderado": 1.55, "muy_activo": 1.725}
 # kcal activas de una sesión sin dato del reloj mientras no haya MIN_SESIONES medidas de su tipo
@@ -115,12 +122,27 @@ def gasto_adaptativo(kcal_por_dia: dict[str, float], pesos: list[tuple[str, floa
         return None
     primero = [(f.toordinal(), kg) for f, kg in en_ventana if (f - ini).days < 7]
     ultimo = [(f.toordinal(), kg) for f, kg in en_ventana if (fin - f).days < 7]
-    if not primero or not ultimo:
+    if len(primero) < MIN_PESOS_TRAMO or len(ultimo) < MIN_PESOS_TRAMO:
         return None
     # De media a media: los días que las separan son los que hay entre sus fechas medias, no entre los extremos
     (dia_a, kg_a), (dia_b, kg_b) = ([sum(x) / len(x) for x in zip(*tramo)] for tramo in (primero, ultimo))
     dias, variacion = dia_b - dia_a, kg_b - kg_a
     return sum(comidos) / len(comidos) - variacion * KCAL_KG / dias
+
+
+def gasto_medio(kcal_por_dia: dict[str, float], pesos: list[tuple[str, float]], hoy: date,
+                formula: Callable[[date], float | None]) -> tuple[float | None, bool]:
+    """(gasto medio de `hoy`, si sale del adaptativo). Desde DIAS_SUAVIZADO días atrás, cada día va hacia el adaptativo
+    de ese día (o hacia la fórmula, sin él) moviéndose como mucho MAX_CAMBIO_DIA desde el del día anterior."""
+    valor, adaptativo = None, None
+    for n in range(DIAS_SUAVIZADO, -1, -1):
+        dia = hoy - timedelta(days=n)
+        adaptativo = gasto_adaptativo(kcal_por_dia, pesos, dia)
+        meta = adaptativo or formula(dia)
+        if meta is None:
+            continue
+        valor = meta if valor is None else min(max(meta, valor - MAX_CAMBIO_DIA), valor + MAX_CAMBIO_DIA)
+    return valor, adaptativo is not None
 
 
 def objetivos(perfil: dict, peso: float | None, gasto: float | None) -> dict | None:
