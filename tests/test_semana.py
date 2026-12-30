@@ -1,5 +1,7 @@
 """Las cuentas que Jarvis no hace de cabeza: el menú de la semana frente a los objetivos de cada día (con su marca de
 entreno), lo que falta hoy si come fuera (con propuestas de sus platos) y los gramos reales de cada toma del menú."""
+from datetime import date
+
 from app import calculos
 
 ELOY = {"nacimiento": "2002-07-16", "sexo": "hombre", "altura_cm": 172, "actividad": "sedentario",
@@ -140,3 +142,52 @@ def test_combinar_prefiere_quedarse_corto_a_pasarse():
     assert {o["plato_id"] for o in mejor["opciones"]} == {1, 2}
     assert mejor["total"]["kcal"] == 300 and mejor["queda"]["kcal"] == 0
     assert calculos.combinar({"kcal": 50, "proteina": 5, "hidratos": 0, "grasa": 0}, opciones) == []
+
+
+def test_ajustar_dia_mueve_los_hidratos_entre_sus_porciones():
+    from app import ajuste
+    pasta = {"id": 1, "kcal": 577, "hidratos": 110, "proteina": 24, "grasa": 4, "porciones": [
+        {"texto": "150 g", "raciones": 1}, {"texto": "200 g", "raciones": 1.333}, {"texto": "250 g", "raciones": 1.667}]}
+    pollo = {"id": 2, "kcal": 600, "hidratos": 0, "proteina": 60, "grasa": 40, "porciones": [
+        {"texto": "1", "raciones": 1}, {"texto": "2", "raciones": 2}]}
+    galletas = {"id": 3, "kcal": 176, "hidratos": 30, "proteina": 3, "grasa": 6, "porciones": [
+        {"texto": "4", "raciones": 0.67}, {"texto": "6", "raciones": 1}, {"texto": "9", "raciones": 1.5}]}
+    platos = {p["id"]: p for p in (pasta, pollo, galletas)}
+    tomas = [{"momento": "comida", "plato_id": 1, "raciones": 1.667}, {"momento": "cena", "plato_id": 2},
+             {"momento": "merienda", "plato_id": 3, "raciones": 1.5}]
+    total = 577 * 1.667 + 600 + 176 * 1.5            # 1826
+    assert ajuste.ajustar_dia(tomas, platos, total + 80) is None              # dentro de la tolerancia
+    menos = ajuste.ajustar_dia(tomas, platos, total - 250)
+    assert [t.get("raciones", 1) for t in menos] == [1.333, 1, 1.5]                   # 50 g de pasta menos; el pollo, igual
+    assert tomas[0]["raciones"] == 1.667                                       # sin tocar las de entrada
+    mas = ajuste.ajustar_dia(tomas, platos, total + 200, fijas={2})
+    assert mas is None                                                         # la pasta ya está en lo más alto
+    # con una toma sin macros no se sabe cuánto falta: nada
+    assert ajuste.ajustar_dia(tomas + [{"momento": "cena", "descripcion": "Fuera"}], platos, total - 500) is None
+
+
+def test_el_menu_se_cuadra_solo_con_el_objetivo(cliente, monkeypatch):
+    """30/12/2026: el objetivo bajaba y el menú seguía igual. Desde hoy, se cuadra solo; lo pasado y lo comido, no."""
+    import app.main
+    from datetime import datetime
+    monkeypatch.setattr(app.main, "_hoy", lambda: date(2026, 12, 30))
+    monkeypatch.setattr(app.main, "_ahora", lambda: datetime(2026, 12, 30, 13, 0))
+    cliente.patch("/api/perfil", json=ELOY)
+    cliente.put("/api/pesos/2026-12-28", json={"kg": 67.1})
+    pasta = _plato(cliente, "Pasta", 577, 24, 110, 4, porciones=[
+        {"texto": "100 g de pasta", "raciones": 0.667}, {"texto": "150 g de pasta", "raciones": 1},
+        {"texto": "200 g de pasta", "raciones": 1.333}, {"texto": "250 g de pasta", "raciones": 1.667}])
+    pollo = _plato(cliente, "Pollo", 600, 60, 5, 30)
+    dia = [{"momento": "desayuno", "plato_id": pasta["id"], "raciones": 1.667},
+           {"momento": "comida", "plato_id": pasta["id"], "raciones": 1.667},
+           {"momento": "cena", "plato_id": pollo["id"], "raciones": 2}]
+    fuera = dia[:2] + [{"momento": "cena", "descripcion": "Fuera"}]
+    cliente.post("/api/menus", json={"nombre": "S", "semana": "2026-12-28", "dias": [dia, dia, dia, fuera, dia]})
+    r = cliente.get("/api/menus/comparar?semana=2026-12-28").json()["dias"]
+    raciones = [[t["raciones"] for t in d["tomas"]] for d in r]
+    assert raciones[1] == [1.667, 1.667, 2]                        # ayer no se toca
+    assert raciones[2][0] == 1.667 and raciones[2][1] < 1.667       # hoy: el desayuno ya pasó; la comida, menos pasta
+    assert raciones[3] == [1.667, 1.667, 1]                         # con una toma sin macros, no se toca
+    assert raciones[2][1] == 0.667                                 # hoy no llega: lo más que se puede bajar
+    assert abs(r[4]["diferencia"]["kcal"]) <= 100                  # un día entero, cuadrado
+    assert r[2]["tomas"][1]["cantidad"].endswith("g de pasta")
