@@ -71,14 +71,20 @@ def _plural(palabra: str, n: float) -> str:
 VAGAS = ("racion", "portion", "serving", "taza", "vaso", "punado", "dosificador", "cucharada", "plato")
 
 
+# «40 g (≈6 galletas)»: el peso delante y las unidades entre paréntesis
+PESO_Y_UNIDADES = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*(?:kg|g|ml|cl|l)\s*\(\s*(?:[≈~]|unas?\s+|aprox\.?\s+)?\s*(\d+)\s+([^\d()]+?)\s*\)\s*$", re.I)
+
+
 def contable(prod: dict | None) -> tuple[int, str] | None:
-    """(cuántas, palabra) si la ración del producto se cuenta: «3 minipizzas (90 g)» → (3, «minipizzas»)."""
+    """(cuántas, palabra) si la ración del producto se cuenta: «3 minipizzas (90 g)» → (3, «minipizzas»); también
+    con el peso delante: «40 g (≈6 galletas)» → (6, «galletas»)."""
     if not prod or not prod.get("racion_g") or not prod.get("racion"):
         return None
-    m = re.match(r"^\s*(\d+)\s+([^\d(]+?)\s*(\(|$)", prod["racion"])
-    if not m or int(m[1]) < 1 or clave(m[2]) in A_G or GRAMOS.search(m[2]) or any(v in clave(m[2]) for v in VAGAS):
-        return None
-    return int(m[1]), m[2].strip()
+    for m in (re.match(r"^\s*(\d+)\s+([^\d(]+?)\s*(\(|$)", prod["racion"]), PESO_Y_UNIDADES.match(prod["racion"])):
+        if m and int(m[1]) >= 1 and clave(m[2]) not in A_G and not GRAMOS.search(m[2]) \
+                and not any(v in clave(m[2]) for v in VAGAS):
+            return int(m[1]), m[2].strip()
+    return None
 
 
 def es_liquido(prod: dict | None) -> bool:

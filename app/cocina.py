@@ -32,7 +32,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from . import compra, existencias
-from .cantidades import clave, contable, envase_de, gramos_ingrediente, gramos_unidad
+from .cantidades import clave, contable, cuanto, envase_de, gramos_ingrediente, gramos_unidad
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS gustos (clave TEXT PRIMARY KEY, alimento TEXT NOT NULL, nivel TEXT NOT NULL,
@@ -333,7 +333,9 @@ def macros_de(c, producto_id: int | None, gramos: float | None, unidades: float 
             raise HTTPException(400, f"«{p['nombre']}» no tiene ración guardada: di los gramos")
         gramos = p["racion_g"] * (unidades or 1)
     nombre = p["nombre"] + (f" ({p['marca']})" if p["marca"] else "")
-    return {k: round(p[k] * gramos / 100, 1) for k in MACROS}, nombre, f"{gramos:g} g"
+    # Lo que se cuenta (galletas, huevos, minipizzas), en unidades: «6 galletas», no «40 g»
+    cantidad = cuanto(gramos, dict(p)) if contable(dict(p)) else f"{gramos:g} g"
+    return {k: round(p[k] * gramos / 100, 1) for k in MACROS}, nombre, cantidad
 
 
 def cantidad_plato(porciones: list[dict], raciones: float) -> str:
