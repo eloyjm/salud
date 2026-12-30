@@ -271,7 +271,7 @@ def test_despensa_y_comida_con_producto(cliente):
     assert cliente.get("/api/productos?q=leche").json() == []
     c = cliente.post("/api/comidas", json={"producto_id": p["id"], "unidades": 2,
                                            "cuando": "2026-12-14T11:00:00"}).json()
-    assert c["kcal"] == 148.8 and c["proteina"] == 24 and (c["descripcion"], c["cantidad"]) == ("Yogur proteico natural (Hacendado)", "240 g")
+    assert c["kcal"] == 148.8 and c["proteina"] == 24 and (c["descripcion"], c["cantidad"]) == ("Yogur proteico natural (Hacendado)", "2 yogures")   # lo que se cuenta, en unidades
     c = cliente.post("/api/comidas", json={"producto_id": p["id"], "gramos": 50}).json()
     assert c["kcal"] == 31
     assert cliente.post("/api/comidas", json={"descripcion": "algo"}).status_code == 400
@@ -705,3 +705,15 @@ def test_cambiar_plato_conserva_el_id(cliente):
     assert r.status_code == 200 and r.json()["id"] == p["id"] and r.json()["nombre"] == "Tortilla francesa"
     assert cliente.put(f"/api/platos/{otro['id']}", json=cuerpo).status_code == 409
     assert cliente.put("/api/platos/999", json={**cuerpo, "nombre": "Nada"}).status_code == 404
+
+
+def test_galletas_por_unidades():
+    """La ración con el peso delante («40 g (≈6 galletas)») también se cuenta: en unidades, no en gramos."""
+    from app.cantidades import contable, cuanto, gramos_unidad
+    galletas = {"nombre": "Galletas María", "racion": "40 g (≈6 galletas)", "racion_g": 40.0}
+    assert contable(galletas) == (6, "galletas") and round(gramos_unidad(galletas), 2) == 6.67
+    assert cuanto(40, galletas) == "6 galletas" and cuanto(26.67, galletas) == "4 galletas"
+    assert contable({**galletas, "racion": "40 g (unas 6 galletas)"}) == (6, "galletas")
+    for vaga in ("40 g", "30 g (1 puñado)", "250 ml (1 vaso)", "1 ración en crudo (150 g)"):
+        assert contable({**galletas, "racion": vaga}) is None
+    assert contable({**galletas, "racion": "3 minipizzas (90 g)"}) == (3, "minipizzas")
