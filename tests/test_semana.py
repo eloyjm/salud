@@ -216,3 +216,46 @@ def test_la_pasta_nunca_baja_de_150_g():
     assert ajuste.ajustar_dia(tomas, platos, total, fijas={0}) is None          # lo ya comido no se toca
     fuera = ajuste.ajustar_dia(tomas + [{"momento": "cena", "descripcion": "Fuera"}], platos, total)
     assert fuera[0]["raciones"] == 1 and fuera[2]["raciones"] == 1.5            # con «Fuera», solo la pasta
+
+
+def test_si_los_hidratos_no_bastan_mueve_otros_platos_y_quita_extras():
+    """01/01/2027, Eloy: «que el ajuste ajuste lo que necesite». El sábado 2 sobraban 107 kcal con todo lo de hidratos
+    en su mínimo: primero otras porciones (minipizzas) y, si no, quitar un extra pequeño (grissinis)."""
+    from app import ajuste
+    pasta = {"id": 8, "kcal": 577, "hidratos": 110, "proteina": 24, "grasa": 4, "porciones": [
+        {"texto": "150 g", "raciones": 1}, {"texto": "200 g", "raciones": 1.333}],
+        "ingredientes": [{"nombre": "Pasta radiatori, en crudo", "gramos": 150}]}
+    minipizzas = {"id": 12, "kcal": 205, "hidratos": 26, "proteina": 12, "grasa": 6, "porciones": [
+        {"texto": "2", "raciones": 0.667}, {"texto": "3", "raciones": 1}, {"texto": "4", "raciones": 1.333},
+        {"texto": "6", "raciones": 2}]}
+    grissinis = {"id": 25, "kcal": 85, "hidratos": 14.5, "proteina": 2, "grasa": 2, "porciones": [
+        {"texto": "4", "raciones": 0.8}, {"texto": "5", "raciones": 1}]}
+    pollo = {"id": 9, "kcal": 900, "hidratos": 0, "proteina": 90, "grasa": 50, "porciones": []}
+    platos = {p["id"]: p for p in (pasta, minipizzas, grissinis, pollo)}
+    dia = [{"momento": "comida", "plato_id": 8, "raciones": 1}, {"momento": "comida", "plato_id": 25, "raciones": 0.8},
+           {"momento": "cena", "plato_id": 12, "raciones": 2}, {"momento": "cena", "plato_id": 25, "raciones": 0.8}]
+    total = 577 + 68 + 410 + 68
+    nuevas = ajuste.ajustar_dia(dia, platos, total - 140)       # las minipizzas bajan de 6 a 4 (−137)
+    assert [(t["plato_id"], t["raciones"]) for t in nuevas] == [(8, 1), (25, 0.8), (12, 1.333), (25, 0.8)]
+    # sin porciones en las minipizzas: se quita un extra (unos grissinis) y la pasta se queda en 150 g
+    sin = {**platos, 12: {**minipizzas, "porciones": []}}
+    nuevas = ajuste.ajustar_dia(dia, sin, total - 150)          # con quitar uno (−68) basta
+    assert [t["plato_id"] for t in nuevas] == [8, 12, 25] or [t["plato_id"] for t in nuevas] == [8, 25, 12]
+    assert nuevas[0]["raciones"] == 1
+    # lo único de un momento no se quita, ni lo que tiene proteína (el pollo)
+    solo = [{"momento": "comida", "plato_id": 25, "raciones": 0.8}, {"momento": "cena", "plato_id": 9}]
+    assert ajuste.ajustar_dia(solo, platos, 968 - 300) is None
+
+
+def test_los_platos_de_proteina_son_lo_ultimo():
+    from app import ajuste
+    tortilla = {"id": 21, "kcal": 180, "hidratos": 1, "proteina": 12.6, "grasa": 14, "porciones": [
+        {"texto": "2 huevos", "raciones": 1}, {"texto": "3 huevos", "raciones": 1.5}]}
+    galletas = {"id": 33, "kcal": 176, "hidratos": 30, "proteina": 3, "grasa": 6, "porciones": [
+        {"texto": "4", "raciones": 0.67}, {"texto": "6", "raciones": 1}]}
+    platan = {"id": 18, "kcal": 99, "hidratos": 24, "proteina": 1, "grasa": 0, "porciones": []}
+    platos = {p["id"]: p for p in (tortilla, galletas, platan)}
+    dia = [{"momento": "merienda", "plato_id": 18, "raciones": 1}, {"momento": "merienda", "plato_id": 33, "raciones": 0.67},
+           {"momento": "cena", "plato_id": 21, "raciones": 1.5}]
+    nuevas = ajuste.ajustar_dia(dia, platos, 99 + 118 + 270 - 120)
+    assert [t["plato_id"] for t in nuevas] == [18, 21] and nuevas[1]["raciones"] == 1.5   # se van las galletas, no un huevo
