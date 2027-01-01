@@ -734,3 +734,10 @@ def test_galletas_por_unidades():
     for vaga in ("40 g", "30 g (1 puñado)", "250 ml (1 vaso)", "1 ración en crudo (150 g)"):
         assert contable({**galletas, "racion": vaga}) is None
     assert contable({**galletas, "racion": "3 minipizzas (90 g)"}) == (3, "minipizzas")
+
+
+def test_resumen_dice_cuanto_se_ha_movido_el_mantenimiento(cliente):
+    cliente.patch("/api/perfil", json=PERFIL)
+    cliente.put("/api/pesos/2026-12-01", json={"kg": 80})
+    r = cliente.get("/api/resumen?fecha=2026-12-14").json()
+    assert r["gasto"]["media_antes"] and abs(r["gasto"]["media"] - r["gasto"]["media_antes"]) < 100
