@@ -191,3 +191,28 @@ def test_el_menu_se_cuadra_solo_con_el_objetivo(cliente, monkeypatch):
     assert raciones[2][1] == 0.667                                 # hoy no llega: lo más que se puede bajar
     assert abs(r[4]["diferencia"]["kcal"]) <= 100                  # un día entero, cuadrado
     assert r[2]["tomas"][1]["cantidad"].endswith("g de pasta")
+
+
+def test_la_pasta_nunca_baja_de_150_g():
+    """01/01/2027, Eloy: la pasta, mínimo 150 g. Se sube si viene con menos y el día se cuadra con lo demás."""
+    from app import ajuste
+    ing = [{"nombre": "Pasta radiatori Armando, en crudo", "gramos": 150}]
+    pasta = {"id": 1, "kcal": 577, "hidratos": 110, "proteina": 24, "grasa": 4, "ingredientes": ing, "porciones": [
+        {"texto": "100 g", "raciones": 0.667}, {"texto": "125 g", "raciones": 0.833}, {"texto": "150 g", "raciones": 1},
+        {"texto": "200 g", "raciones": 1.333}]}
+    sopa = {"id": 4, "kcal": 288, "hidratos": 50, "proteina": 12, "grasa": 4, "porciones": [],
+            "ingredientes": [{"nombre": "Estrellitas (pasta para sopa), en crudo", "gramos": 70}]}
+    galletas = {"id": 3, "kcal": 176, "hidratos": 30, "proteina": 3, "grasa": 6, "porciones": [
+        {"texto": "4", "raciones": 0.67}, {"texto": "6", "raciones": 1}, {"texto": "9", "raciones": 1.5}]}
+    platos = {p["id"]: p for p in (pasta, sopa, galletas)}
+    assert ajuste.raciones_minimas(pasta) == 1 and ajuste.raciones_minimas(sopa) == 0
+    tomas = [{"momento": "comida", "plato_id": 1, "raciones": 0.833}, {"momento": "cena", "plato_id": 4},
+             {"momento": "merienda", "plato_id": 3, "raciones": 1.5}]
+    total = 577 * 0.833 + 288 + 176 * 1.5
+    nuevas = ajuste.ajustar_dia(tomas, platos, total - 150)  # sube la pasta (+96) y bajan las galletas
+    assert [t.get("raciones", 1) for t in nuevas] == [1, 1, 0.67]
+    bajar = ajuste.ajustar_dia([{**tomas[0], "raciones": 1.333}, *tomas[1:]], platos, total - 800)
+    assert bajar[0]["raciones"] == 1                                            # bajando, se queda en 150 g
+    assert ajuste.ajustar_dia(tomas, platos, total, fijas={0}) is None          # lo ya comido no se toca
+    fuera = ajuste.ajustar_dia(tomas + [{"momento": "cena", "descripcion": "Fuera"}], platos, total)
+    assert fuera[0]["raciones"] == 1 and fuera[2]["raciones"] == 1.5            # con «Fuera», solo la pasta

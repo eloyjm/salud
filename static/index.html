@@ -508,12 +508,21 @@ function pildoraGasto(g) {
   return `<span class="pildora">Gasto <b>${g.fuente === "adaptativo" ? "" : "≈"}${n(g.kcal)} kcal</b>${e}</span>`;
 }
 
+// El mantenimiento se ajusta solo con la báscula y lo que comes: si se ha movido, se dice (y que el menú ya lo sigue)
+function avisoMantenimiento(g) {
+  if (!g || !g.media || !g.media_antes || Math.abs(g.media - g.media_antes) < 50) return "";
+  const baja = g.media < g.media_antes;
+  return `<div class="aviso"><b>Tu mantenimiento ha ${baja ? "bajado" : "subido"} de ${n(g.media_antes)} a ${n(g.media)} kcal</b>
+    esta semana, con lo que marca la báscula y lo que comes. El menú ya va ajustado: ${baja ? "menos" : "más"} cantidad.</div>`;
+}
+
 async function pintarHoy() {
   $("despues").disabled = fecha >= hoyISO();
   const r = await api(`/api/resumen?fecha=${fecha}`);
   const o = r.objetivo || {};
   $("aviso-perfil").innerHTML = r.perfil_completo ? "" : `<div class="aviso"><b>Falta tu perfil.</b> Dile a Jarvis
     «empezamos con la dieta» y te hace el chequeo inicial; con eso salen tus objetivos.</div>`;
+  $("aviso-perfil").innerHTML += avisoMantenimiento(r.gasto);
   $("anillo").innerHTML = anillo(r.total.kcal, o.kcal);
   $("macros").innerHTML = `<div class="macro" style="margin-bottom:12px"><div class="fila entre"><span>Comido</span>
     <span class="num"><b>${n(r.total.kcal)}</b>${o.kcal ? ` / ${n(o.kcal)}` : ""} kcal</span></div></div>` +

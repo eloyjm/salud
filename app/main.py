@@ -469,9 +469,13 @@ def ver_entrenos(dias: int = Query(30, ge=1, le=365)):
 
 
 # --- resúmenes ---------------------------------------------------------------------------------------------------
+CAMBIO_DIAS = 7   # el cambio del mantenimiento que se enseña, desde hace estos días
+
+
 @app.get("/api/resumen")
 def resumen(fecha: str | None = None):
-    """Un día: lo comido frente al objetivo, lo que falta, las comidas y el resto de datos del día."""
+    """Un día: lo comido frente al objetivo, lo que falta, las comidas y el resto de datos del día. `gasto.media_antes`
+    es el mantenimiento de CAMBIO_DIAS días antes, para ver cuánto se ha movido."""
     f = _fecha(fecha) if fecha else _hoy()
     with closing(_bd()) as c:
         perfil, pesos, kcal_dia = _perfil(c), _pesos(c), _kcal_por_dia(c)
@@ -479,8 +483,12 @@ def resumen(fecha: str | None = None):
         comidas, dia = _comidas(c, f, f), _dia(c, f)
         peso_dia = c.execute("SELECT kg, grasa_pct FROM pesos WHERE fecha = ?", (f.isoformat(),)).fetchone()
         supl = suplementos.del_dia(c, f, _es_entreno(perfil, dia, f))
+        antes = f - timedelta(days=CAMBIO_DIAS)
+        media_antes = _calculo(perfil, pesos, kcal_dia, medidas, antes, _dia(c, antes))["gasto"]["media"]
     total = _sumar(comidas)
     calc = _calculo(perfil, pesos, kcal_dia, medidas, f, dia)
+    # Cuánto se ha movido el mantenimiento (gasto medio) en CAMBIO_DIAS días: se ajusta solo con la báscula
+    calc["gasto"]["media_antes"] = media_antes
     falta = ({k: calc["objetivo"][k] - total[k] for k in total} if calc["objetivo"] else None)
     return {"fecha": f.isoformat(), "perfil_completo": bool(calc["objetivo"]), "total": total, "falta": falta,
             "comidas": comidas, "dia": dia, "peso": peso_dia["kg"] if peso_dia else None,
