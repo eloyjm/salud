@@ -5,7 +5,11 @@ Jarvis hace el menú con el objetivo del momento, pero el objetivo se mueve (el 
 peso). Cada vez que se abre la BD, los días desde hoy se cuadran en kcal moviendo las raciones de sus platos de
 hidratos (al menos HIDRATOS_MIN de sus kcal) entre sus porciones guardadas: «200 g de pasta» en vez de «250 g»,
 «4 galletas» en vez de «6». Proteína y grasa van por kg de peso y no cambian con el gasto; los hidratos son lo que se
-mueve, así que se toca solo eso. Sin porciones o sin una que encaje con lo planeado, el plato no se toca.
+mueve, así que se toca eso primero. Si no basta (01/01/2027, Eloy: «que el ajuste ajuste lo que necesite»), por
+orden: las porciones de otros platos que no son de proteína (6 minipizzas → 4, las nueces), quitar un extra pequeño
+(EXTRA_KCAL o menos, con poca proteína, y con algo más en ese momento: los grissinis, la mandarina) y, lo último, las
+porciones de los platos de proteína (PROTEINA_PLATO o más de sus kcal: 3 huevos → 2), porque la proteína va por kg.
+Sin porciones o sin una que encaje con lo planeado, el plato no cambia de cantidad.
 
 No se toca: los días pasados; de hoy, los momentos cuya hora ya ha pasado (se dan por comidos), los que tienen una
 excepción y los platos ya apuntados; y los días con tomas sin macros («Fuera: …»), porque no se sabe cuánto falta.
@@ -19,7 +23,9 @@ import re
 
 from .calculos import TOLERANCIA
 
-HIDRATOS_MIN = 0.6   # parte de las kcal del plato que son hidratos para poder moverlo
+HIDRATOS_MIN = 0.6   # parte de las kcal del plato que son hidratos para moverlo lo primero
+PROTEINA_PLATO = 0.25                 # parte de las kcal que es proteína para ser plato de proteína
+EXTRA_KCAL, EXTRA_PROTEINA = 150, 8   # lo que se puede quitar si sobra: kcal y gramos de proteína como mucho
 # (patrón del nombre del ingrediente, gramos mínimos en la toma); se ignoran los que casen con SIN_NORMA
 MINIMOS_G = [(re.compile(r"\bpasta\b|espagueti|macarr|tallar|penne|fusilli|radiatori|lasa[ñn]a", re.I), 150)]
 SIN_NORMA = re.compile(r"sopa|estrellitas|fideo", re.I)
@@ -64,28 +70,47 @@ def ajustar_dia(tomas: list[dict], platos: dict[int, dict], objetivo_kcal: float
     if any(not platos.get(t.get("plato_id")) for t in tomas):
         return tomas if cambiado else None
     diferencia = sum(platos[t["plato_id"]]["kcal"] * (t.get("raciones") or 1) for t in tomas) - objetivo_kcal
-    escalas = {}
+    escalas = {}   # toma → (raciones posibles, la actual, nivel: 0 hidratos, 1 otros, 3 platos de proteína)
     for i, t in enumerate(tomas):
         p = platos[t["plato_id"]]
         valores = sorted({x["raciones"] for x in p["porciones"] if x["raciones"] >= minimas.get(i, 0) - 0.02})
         actual = next((j for j, v in enumerate(valores) if abs(v - (t.get("raciones") or 1)) < 0.02), None)
-        if i not in fijas and ajustable(p) and actual is not None:
-            escalas[i] = (valores, actual)
-    while abs(diferencia) > TOLERANCIA["kcal"]:
-        paso = -1 if diferencia > 0 else 1
-        opciones = []
-        for i, (valores, j) in escalas.items():
-            if 0 <= j + paso < len(valores):
-                delta = platos[tomas[i]["plato_id"]]["kcal"] * (valores[j + paso] - valores[j])
-                opciones.append((abs(diferencia + delta), i, delta))
-        if not opciones:
-            break
-        queda, i, delta = min(opciones)
-        if queda >= abs(diferencia):
-            break
-        valores, j = escalas[i]
-        escalas[i] = (valores, j + paso)
-        tomas[i]["raciones"] = valores[j + paso]
-        diferencia += delta
-        cambiado = True
+        if i not in fijas and p["kcal"] > 0 and actual is not None and len(valores) >= 2:
+            escalas[i] = (valores, actual, 0 if ajustable(p) else 3 if p["proteina"] * 4 >= PROTEINA_PLATO * p["kcal"] else 1)
+    por_momento = {}
+    for t in tomas:
+        por_momento[t["momento"]] = por_momento.get(t["momento"], 0) + 1
+    quitadas = set()
+    for nivel in (0, 1, 2, 3):     # 2: quitar extras
+        while abs(diferencia) > TOLERANCIA["kcal"]:
+            paso = -1 if diferencia > 0 else 1
+            opciones = []
+            for i, (valores, j, n) in escalas.items():
+                if n <= nivel and i not in quitadas and 0 <= j + paso < len(valores):
+                    delta = platos[tomas[i]["plato_id"]]["kcal"] * (valores[j + paso] - valores[j])
+                    opciones.append((abs(diferencia + delta), i, delta))
+            if nivel >= 2 and diferencia > 0:
+                for i, t in enumerate(tomas):
+                    p, r = platos[t["plato_id"]], t.get("raciones") or 1
+                    if (i not in fijas and i not in quitadas and i not in minimas and por_momento[t["momento"]] > 1
+                            and 0 < p["kcal"] * r <= EXTRA_KCAL and p["proteina"] * r <= EXTRA_PROTEINA):
+                        opciones.append((abs(diferencia - p["kcal"] * r), i, None))
+            if not opciones:
+                break
+            queda, i, delta = min(opciones, key=lambda o: o[0])
+            if queda >= abs(diferencia):
+                break
+            if delta is None:                       # quitar el extra
+                t = tomas[i]
+                diferencia -= platos[t["plato_id"]]["kcal"] * (t.get("raciones") or 1)
+                quitadas.add(i)
+                por_momento[t["momento"]] -= 1
+            else:
+                valores, j, n = escalas[i]
+                escalas[i] = (valores, j + paso, n)
+                tomas[i]["raciones"] = valores[j + paso]
+                diferencia += delta
+            cambiado = True
+    if quitadas:
+        tomas = [t for i, t in enumerate(tomas) if i not in quitadas]
     return tomas if cambiado else None
